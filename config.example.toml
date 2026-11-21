@@ -45,6 +45,22 @@ command = ""
 interfaces = []           # empty = show everything except hidden prefixes
 hide_prefixes = ["veth", "br-", "docker", "virbr"]
 
+[router]
+# Temperature sensors and fan speed of the router, shown at the bottom of the net box. The URL
+# must return JSON: {"sensors": [{"name": "cpu_thermal", "c": 54.3, "crit": 110}], "fan_pct": 31}
+# (crit may be null). Polled every slow_interval. Set url = "" to hide the section.
+url = "https://192.168.10.1/cgi-bin/temps"
+verify_tls = false        # routers serve a self-signed certificate
+timeout = 4.0
+
+# Display names for the router's sensors; anything not listed shows its raw name.
+[router.labels]
+cpu_thermal = "router CPU"
+"mt7996_phy0.0" = "Wi-Fi 2.4 GHz"
+"mt7996_phy0.1" = "Wi-Fi 5 GHz"
+"mt7996_phy0.2" = "Wi-Fi 6 GHz"       # radio is off but still reports a temperature
+sfp1 = "X-ONU-SFPP"
+
 [disks]
 exclude_fstypes = ["squashfs", "tmpfs", "devtmpfs", "overlay", "iso9660", "fuse.portal"]
 exclude_mounts = []

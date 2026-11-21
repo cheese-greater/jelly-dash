@@ -466,6 +466,37 @@ function renderNetwork(data) {
 		</div>`).join('');
 }
 
+/* Router sensors live at the bottom of the net box. Bars fill toward each sensor's critical
+   temperature (100 °C when the router does not report one). */
+function renderRouter(data) {
+	const router = data.router || {};
+	const container = byId('net-router');
+	container.hidden = !router.enabled;
+	if (!router.enabled) return;
+	const heading = (right) => `<div class="router-head"><span class="c-comment">router</span><span class="right">${right}</span></div>`;
+	if (!router.available) {
+		container.innerHTML = heading('<span class="c-red">unreachable</span>') +
+			`<div class="health">${esc(router.error || 'no answer from the router')}</div>`;
+		return;
+	}
+	const sensors = router.sensors || [];
+	const hottest = sensors.reduce((highest, sensor) => Math.max(highest, sensor.temp_c), -Infinity);
+	const fan = router.fan_pct;
+	const hasFan = fan !== null && fan !== undefined;
+	const summary = [
+		sensors.length ? `max ${hottest.toFixed(0)} °C` : null,
+		hasFan ? `fan ${fmtPct(fan)}` : null,
+		router.latency_ms !== null && router.latency_ms !== undefined ? `${router.latency_ms} ms` : null
+	].filter(Boolean).join(' · ');
+	const sensorRows = sensors.map((sensor) => {
+		const percent = (sensor.temp_c / (sensor.crit_c || 100)) * 100;
+		const limit = sensor.crit_c ? `<span class="limit">/ ${sensor.crit_c.toFixed(0)}</span>` : '<span class="limit"></span>';
+		return `<div class="meter" title="${esc(sensor.name)}: ${sensor.crit_c ? `critical at ${sensor.crit_c} °C` : 'no critical temperature reported'}"><span class="label">${esc(sensor.label || sensor.name)}</span>${barHtml(percent)}<span class="value ${levelClass(percent, 70, 85)}">${sensor.temp_c.toFixed(1)} °C</span>${limit}</div>`;
+	}).join('');
+	const fanRow = hasFan ? `<div class="meter"><span class="label">fan</span>${barHtml(fan, 'cyan')}<span class="value">${fmtPct(fan)}</span><span class="limit"></span></div>` : '';
+	container.innerHTML = heading(esc(summary)) + `<div class="meters">${sensorRows}${fanRow}</div>`;
+}
+
 function renderTailscale(data) {
 	const tailscale = data.tailscale || {};
 	const viewer = data.viewer || {};
@@ -978,6 +1009,7 @@ function render(data) {
 	renderMem(data);
 	renderPower(data);
 	renderNetwork(data);
+	renderRouter(data);
 	renderTailscale(data);
 	renderServices(data);
 	renderDisks(data);

@@ -11,6 +11,7 @@ from .collectors.disks import DiskCollector
 from .collectors.network import NetworkCollector
 from .collectors.power import PowerCollector
 from .collectors.processes import ProcessCollector
+from .collectors.router import RouterCollector
 from .collectors.services import ServiceCollector
 from .collectors.system import SystemCollector
 from .collectors.tailscale import collect_tailscale
@@ -29,9 +30,11 @@ class Sampler:
         self.processes = ProcessCollector(int(server_config.get('top_processes', 15)),
                                           bool(config['processes'].get('show_kernel_threads')))
         self.services = ServiceCollector(config['services'])
+        self.router = RouterCollector(config['router'])
         self._lock = threading.Lock()
         self._data = {'host': {}, 'cpu': {}, 'mem': {}, 'power': {}, 'network': {}, 'disks': {},
-                      'processes': {}, 'tailscale': {}, 'services': [], 'errors': {}, 'sampled_at': None}
+                      'processes': {}, 'tailscale': {}, 'services': [], 'router': {}, 'errors': {},
+                      'sampled_at': None}
         self._history = {
             'timestamps': deque(maxlen=history_points),
             'cpu': deque(maxlen=history_points),
@@ -131,7 +134,8 @@ class Sampler:
             started = time.monotonic()
             results = {}
             errors = {}
-            for name, function in (('tailscale', collect_tailscale), ('services', self.services.collect)):
+            for name, function in (('tailscale', collect_tailscale), ('services', self.services.collect),
+                                   ('router', self.router.collect)):
                 value, error = self._run(name, function)
                 if error:
                     errors[name] = error

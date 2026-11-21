@@ -35,6 +35,18 @@ DEFAULT_CONFIG = {
         'interfaces': [],
         'hide_prefixes': ['veth', 'br-', 'docker', 'virbr']
     },
+    'router': {
+        'url': 'https://192.168.10.1/cgi-bin/temps',
+        'verify_tls': False,
+        'timeout': 4.0,
+        'labels': {
+            'cpu_thermal': 'router CPU',
+            'mt7996_phy0.0': 'Wi-Fi 2.4 GHz',
+            'mt7996_phy0.1': 'Wi-Fi 5 GHz',
+            'mt7996_phy0.2': 'Wi-Fi 6 GHz',
+            'sfp1': 'X-ONU-SFPP'
+        }
+    },
     'disks': {
         'exclude_fstypes': ['squashfs', 'tmpfs', 'devtmpfs', 'overlay', 'iso9660', 'fuse.portal'],
         'exclude_mounts': [],
