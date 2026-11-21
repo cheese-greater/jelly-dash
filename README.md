@@ -11,7 +11,8 @@ It shows, refreshing every two seconds:
   and firmware throttle flags (under-voltage, throttling, frequency cap, temperature limit)
 - **cpu / mem**: per-core bars, history graphs, frequency, temperature, load, swap
 - **net**: default interface, Wi-Fi SSID and signal strength (dBm, quality bar, bitrates),
-  Ethernet link speed, addresses, rx/tx graph, every other interface including tailscale0
+  Ethernet link speed, addresses, rx/tx graph, every other interface including tailscale0,
+  and the router's temperature sensors and fan speed
 - **tailscale**: backend state, node name and IPs, DERP relay, exit node, health warnings,
   peers with direct vs relayed path, and who is viewing the page right now
 - **services**: Jellyfin, SearXNG and Tailscale (systemd unit or docker container, HTTP
@@ -165,6 +166,9 @@ likely to need a change:
   `http://127.0.0.1/searxng/healthz` behind a reverse proxy, then the bare port 8080. If
   your proxy only listens on the LAN address, put that address in the list. Entries with
   `optional = true` (NUT, nginx, Caddy, Docker) only appear when they exist.
+- **router**: `[router] url` points at a JSON endpoint on the router that lists its temperature
+  sensors and fan speed (the format is in the example config). The certificate is not verified
+  by default, since routers serve a self-signed one. Set `url = ""` to hide the section.
 - **bind / port**: as above.
 
 Restart after editing: `sudo systemctl restart jellydash`. Logs: `journalctl -u jellydash -f`.

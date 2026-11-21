@@ -212,6 +212,14 @@ body {
 .meter .pct { width: 44px; text-align: right; flex: none; color: var(--fg); }
 .meters { display: flex; flex-direction: column; gap: 5px; }
 
+/* router sensors at the bottom of the net box */
+.router { display: flex; flex-direction: column; gap: 5px; padding-top: 6px; border-top: 1px dashed var(--current); font-size: 12px; }
+.router-head { display: flex; gap: 10px; align-items: baseline; }
+.router-head .right { margin-left: auto; color: var(--comment); font-variant-numeric: tabular-nums; }
+.router .meter .label { width: 104px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.router .meter .value { width: 56px; }
+.router .meter .limit { width: 42px; flex: none; color: var(--comment); white-space: nowrap; }
+
 /* cores */
 .cores { display: grid; grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)); gap: 4px 12px; }
 .core { display: flex; align-items: center; gap: 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
