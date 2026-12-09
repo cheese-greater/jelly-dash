@@ -22,7 +22,7 @@ cp -r "$SOURCE_DIR/jellydash" "$APP_DIR/"
 find "$APP_DIR/jellydash" -name '__pycache__' -type d -prune -exec rm -rf {} +
 cp "$SOURCE_DIR/deploy/truenas/app.yaml" "$APP_DIR/app.yaml"
 if [[ ! -f "$APP_DIR/config.toml" ]]; then
-	cp "$SOURCE_DIR/deploy/truenas/config.toml" "$APP_DIR/config.toml"
+	cp "$SOURCE_DIR/config.example.toml" "$APP_DIR/config.toml"
 fi
 # The config holds the API key, and the container runs as root, so nobody else needs to read it.
 chown -R root:root "$APP_DIR/jellydash" "$APP_DIR/app.yaml" "$APP_DIR/config.toml"

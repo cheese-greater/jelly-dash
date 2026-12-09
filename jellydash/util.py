@@ -49,18 +49,6 @@ def read_int(path, default=None):
         return default
 
 
-def read_dt_u32(path):
-    """Read a 32-bit big-endian device-tree property."""
-    try:
-        with open(path, 'rb') as handle:
-            data = handle.read(4)
-    except OSError:
-        return None
-    if len(data) != 4:
-        return None
-    return int.from_bytes(data, 'big')
-
-
 def http_probe(url, timeout=3.0, want_json=False):
     """GET a URL and describe the result without raising."""
     started = time.monotonic()

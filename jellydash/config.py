@@ -16,20 +16,12 @@ DEFAULT_CONFIG = {
         'top_processes': 15
     },
     'ups': {
-        'source': 'auto',
+        'source': 'nut',
         'nut_host': 'localhost',
         'nut_port': 3493,
         'nut_ups': '',
         'nut_username': '',
-        'nut_password': '',
-        'i2c_bus': 1,
-        'i2c_address': 0,
-        'cells': 1,
-        'shunt_ohms': 0.1,
-        'invert_current': False,
-        'power_loss_gpio': -1,
-        'power_loss_active_high': True,
-        'command': ''
+        'nut_password': ''
     },
     'network': {
         'interfaces': [],
@@ -52,85 +44,44 @@ DEFAULT_CONFIG = {
         'exclude_mounts': [],
         'smart': True,
         'smart_interval': 300,
-        'smartctl_command': ['smartctl']
+        'smartctl_command': ['nsenter', '-t', '1', '-m', '--', 'smartctl']
     },
     'processes': {
         'show_kernel_threads': False,
-        'passwd_file': ''
+        'passwd_file': '/host/etc/passwd'
     },
     'docker': {
         'socket': '/var/run/docker.sock'
     },
     'tailscale': {
-        'container': ''
+        'container': 'ix-tailscale-*'
     },
     'truenas': {
-        'enabled': False,
         'url': 'wss://127.0.0.1/api/current',
         'api_key': '',
         'verify_tls': False,
         'timeout': 10.0,
         'show_boot_pool': True
     },
-    'actions': [
-        {
-            'name': 'update',
-            'label': 'update -r',
-            'description': 'Update the system, Jellyfin, SearXNG and Tailscale',
-            'command': 'sudo -n /usr/local/bin/update -r',
-            'confirm': True
-        }
-    ],
+    'actions': [],
     'services': [
         {
             'name': 'Jellyfin',
-            'systemd': 'jellyfin',
-            'docker': 'jellyfin',
-            'url': 'http://127.0.0.1:8096/health',
-            'version_url': 'http://127.0.0.1:8096/System/Info/Public',
+            'docker': 'ix-jellyfin-*',
+            'url': 'http://127.0.0.1:30013/health',
+            'version_url': 'http://127.0.0.1:30013/System/Info/Public',
             'version_key': 'Version'
         },
         {
-            'name': 'SearXNG',
-            'systemd': ['searxng', 'uwsgi'],
-            'docker': 'searxng',
-            'url': ['http://127.0.0.1/searxng/healthz', 'http://127.0.0.1:8080/healthz'],
-            'version_url': ['http://127.0.0.1/searxng/config', 'http://127.0.0.1:8080/config'],
-            'version_key': 'version'
-        },
-        {
             'name': 'Tailscale',
-            'systemd': 'tailscaled'
-        },
-        {
-            'name': 'NUT',
-            'systemd': 'nut-server',
-            'optional': True
-        },
-        {
-            'name': 'nginx',
-            'systemd': 'nginx',
-            'docker': 'nginx',
-            'optional': True
-        },
-        {
-            'name': 'Caddy',
-            'systemd': 'caddy',
-            'docker': 'caddy',
-            'optional': True
-        },
-        {
-            'name': 'Docker',
-            'systemd': 'docker',
-            'optional': True
+            'docker': 'ix-tailscale-*'
         }
     ]
 }
 
 CONFIG_SEARCH_PATHS = [
     os.environ.get('JELLYDASH_CONFIG', ''),
-    os.path.join(os.getcwd(), 'config.toml'),
-    '/etc/jellydash/config.toml'
+    os.path.join(os.getcwd(), 'config.toml')
 ]
 
 

@@ -343,19 +343,15 @@ function renderPower(data) {
 	byId('box-power').hidden = power.present === false;
 	if (power.present === false) return;
 	const ups = power.ups || {};
-	const psu = power.psu || {};
-	const throttled = power.throttled || {};
 	const source = power.source || 'unknown';
 	const sourceText = { battery: 'ON BATTERY', external: 'EXTERNAL POWER', unknown: 'POWER SOURCE UNKNOWN' }[source];
 	const sourceVariant = { battery: 'bad', external: 'ok', unknown: 'warn' }[source];
-	const viaNut = ups.available && ups.source === 'nut';
-	const sourceNote = ups.available ? `${esc(ups.chip || ups.source || 'ups')}${ups.source === 'nut' ? ' via NUT' : ''}${ups.address ? ' @' + esc(ups.address) : ''}` : esc(ups.detail || 'no UPS detected');
+	const sourceNote = ups.available ? `${esc(ups.chip || 'ups')} via NUT` : esc(ups.detail || 'no UPS detected');
 	byId('power-source').className = `source-line ${source}`;
 	byId('power-source').innerHTML = `${statusDot(sourceVariant)} ${sourceText}<small>${sourceNote}</small>`;
 
 	const rightParts = [];
-	if (psu.input_voltage) rightParts.push(`${psu.input_voltage.toFixed(2)} V`);
-	if (psu.total_power_w !== null && psu.total_power_w !== undefined) rightParts.push(`${psu.total_power_w.toFixed(1)} W`);
+	if (ups.available && ups.power !== null && ups.power !== undefined) rightParts.push(`${fmtNumber(ups.power, 0, ' W')}`);
 	if (ups.available && ups.percent !== null && ups.percent !== undefined) rightParts.push(`🔋 ${fmtPct(ups.percent)}`);
 	if (ups.available && ups.on_battery && ups.time_to_empty_s) rightParts.push(`${fmtDuration(ups.time_to_empty_s)} left`);
 	byId('power-right').textContent = rightParts.join(' │ ') || '--';
@@ -379,7 +375,6 @@ function renderPower(data) {
 			has(ups.input_voltage) ? ['mains in', `<span class="${ups.on_battery ? 'c-red' : 'c-green'}">${fmtNumber(ups.input_voltage, 1, ' V')}</span>${ups.transfer_low && ups.transfer_high ? ` <span class="c-comment">(ok ${ups.transfer_low}-${ups.transfer_high} V)</span>` : ''}`] : null,
 			has(ups.output_voltage) ? ['output', fmtNumber(ups.output_voltage, 1, ' V')] : null,
 			has(ups.voltage) ? ['battery', `${fmtNumber(ups.voltage, 2, ' V')}${ups.voltage_nominal ? ` <span class="c-comment">/ ${fmtNumber(ups.voltage_nominal, 0, ' V')} nominal</span>` : ''}${has(ups.current) ? ` · ${ups.current >= 0 ? '+' : ''}${fmtNumber(ups.current, 2, ' A')}` : ''}`] : null,
-			has(ups.rate_pct_per_hour) ? ['rate', fmtNumber(ups.rate_pct_per_hour, 1, ' %/h')] : null,
 			ups.test_result ? ['self-test', esc(ups.test_result)] : null,
 			ups.beeper ? ['beeper', esc(ups.beeper)] : null
 		];
@@ -394,36 +389,6 @@ function renderPower(data) {
 		byId('power-battery').innerHTML = '';
 		byId('power-graph-wrap').classList.add('hidden');
 	}
-
-	const rails = psu.rails || {};
-	const maxCurrent = psu.max_current_ma ? `${(psu.max_current_ma / 1000).toFixed(1)} A${psu.max_current_ma >= 5000 ? ' <span class="c-green">(PD 5A)</span>' : ' <span class="c-yellow">(no 5A PD)</span>'}` : null;
-	const inputVoltage = psu.input_voltage ? `<span class="${psu.input_voltage < 4.8 ? 'c-red' : 'c-green'}">${psu.input_voltage.toFixed(3)} V</span>` : null;
-	const coreVolt = rails.VDD_CORE_V ? `${rails.VDD_CORE_V.toFixed(3)} V · ${(rails.VDD_CORE_A || 0).toFixed(2)} A` : null;
-	const boardRows = [
-		inputVoltage ? ['input', inputVoltage] : null,
-		maxCurrent ? ['psu limit', maxCurrent] : null,
-		psu.total_power_w !== null && psu.total_power_w !== undefined ? ['board', `${psu.total_power_w.toFixed(2)} W`] : null
-	];
-	/* The SoC rail, USB current limit and throttle readouts are Pi board details; a UPS reporting via NUT hides them. */
-	if (!viaNut) {
-		boardRows.push(
-			coreVolt ? ['vdd core', coreVolt] : null,
-			psu.usb_max_current_enable !== null && psu.usb_max_current_enable !== undefined ? ['usb limit', psu.usb_max_current_enable ? 'raised (1.6 A)' : 'default (600 mA)'] : null,
-			['throttle src', throttled.source ? esc(throttled.source) : `<span class="c-comment">${esc(throttled.error || 'unavailable')}</span>`]
-		);
-	}
-	byId('power-kv').innerHTML = kvHtml(boardRows);
-
-	const flags = throttled.flags || {};
-	const flagNames = [['under_voltage', 'under-voltage'], ['throttled', 'throttled'], ['freq_capped', 'freq capped'], ['soft_temp_limit', 'temp limit']];
-	byId('power-flags').classList.toggle('hidden', viaNut);
-	byId('power-flags').innerHTML = viaNut ? '' : flagNames.map(([key, label]) => {
-		const flag = flags[key];
-		if (!flag) return `<div class="flag"><span class="k">${label}</span><span class="v c-comment">--</span></div>`;
-		const now = flag.now ? '<span class="c-red">● now</span>' : '<span class="c-green">○ now</span>';
-		const past = flag.past === null || flag.past === undefined ? '' : (flag.past ? ' <span class="c-yellow">● past</span>' : ' <span class="c-comment">○ past</span>');
-		return `<div class="flag"><span class="k">${label}</span><span class="v">${now}${past}</span></div>`;
-	}).join('');
 }
 
 function kindTag(kind) {
@@ -511,11 +476,9 @@ function fmtAgoSeconds(epochSeconds) {
 
 const ALERT_VARIANTS = { INFO: 'info', NOTICE: 'info', WARNING: 'warn' };
 
-/* TrueNAS version, pool health at a glance and the alerts the TrueNAS UI shows under its bell. */
+/* TrueNAS version, overall health at a glance and the alerts the TrueNAS UI shows under its bell. */
 function renderNas(data) {
 	const nas = data.truenas || {};
-	byId('box-nas').hidden = !nas.enabled;
-	if (!nas.enabled) return;
 	if (!nas.available) {
 		byId('nas-right').innerHTML = '<span class="c-red">api unavailable</span>';
 		byId('nas-status').className = 'source-line unknown';
@@ -613,22 +576,135 @@ function renderServices(data) {
 		].filter(Boolean).join(' · ');
 		return `<div class="row">
 			<span>${statusDot(variant)}</span>
-			<div class="main"><span class="name">${esc(service.name)}</span>${tag(service.status, variant)}${service.version ? `<span class="meta">v${esc(service.version)}</span>` : ''}<span class="right meta">${esc(service.runner || '')}</span></div>
+			<div class="main"><span class="name">${esc(service.name)}</span>${tag(service.status, variant)}${service.version ? `<span class="meta">v${esc(service.version)}</span>` : ''}<span class="right meta wide-only">${esc(service.runner || '')}</span></div>
 			<div class="sub">${esc(facts)}${service.detail ? `${facts ? ' · ' : ''}<b>${esc(service.detail)}</b>` : ''}</div>
 		</div>`;
 	}).join('');
 }
 
+/* Read and write rates side by side, as the disks graph colours them. */
+function ioRates(readRate, writeRate) {
+	return `<span class="c-purple">r ${fmtRate(readRate)}</span> <span class="c-green">w ${fmtRate(writeRate)}</span>`;
+}
+
+const DATASETS_SHOWN = 6;
+
+function scanSummary(scan) {
+	if (!scan || !scan.state) return 'never scrubbed';
+	const kind = esc(String(scan.function || 'scan').toLowerCase());
+	if (scan.state === 'SCANNING') return `${kind} ${fmtPct(scan.percentage, 1)}${scan.seconds_left ? `, ${fmtDuration(scan.seconds_left)} left` : ''}`;
+	if (scan.state === 'FINISHED') return `last ${kind} ${esc(fmtAgoSeconds(scan.finished_at))}, ${scan.errors ? `<span class="c-red">${scan.errors} errors</span>` : 'no errors'}`;
+	return `${kind} ${esc(String(scan.state).toLowerCase())}`;
+}
+
+/* ZFS as TrueNAS sees it: one row per pool (layout, health, usable space, scrub, fragmentation), the
+   vdev members with their error counters, the largest datasets, and the ARC underneath. */
+function renderZfs(data) {
+	const devices = (data.disks || {}).devices || {};
+	const nas = data.truenas || {};
+	/* The disks collector fills in device names the API left out, so its copy of the pools comes first. */
+	const pools = (data.disks || {}).pools || nas.pools || [];
+	const dataPools = pools.filter((pool) => !pool.boot);
+	const used = dataPools.reduce((sum, pool) => sum + (pool.used || 0), 0);
+	const total = dataPools.reduce((sum, pool) => sum + (pool.total || 0), 0);
+	const troubled = pools.filter((pool) => !pool.healthy || pool.errors > 0);
+	byId('zfs-right').innerHTML = pools.length
+		? `<span class="${troubled.length ? 'c-red' : 'c-green'}">${troubled.length ? `${troubled.length} unhealthy` : `${pools.length} pool${pools.length === 1 ? '' : 's'} online`}</span><span class="c-comment wide-only" title="storage pools only, without the boot pool"> │ ${fmtBytes(used)} of ${fmtBytes(total)}</span>`
+		: '<span class="c-comment">--</span>';
+
+	const sumRate = (names, key) => {
+		const values = names.map((name) => (devices[name] || {})[key]).filter((value) => value !== null && value !== undefined);
+		return values.length ? values.reduce((sum, value) => sum + value, 0) : null;
+	};
+	const poolRows = pools.map((pool) => {
+		const names = pool.disks.map((disk) => disk.name).filter(Boolean);
+		const degraded = !pool.healthy || pool.errors > 0;
+		const variant = degraded ? 'bad' : (pool.warning || pool.percent >= 90 ? 'warn' : 'ok');
+		const fragmentation = pool.fragmentation;
+		const notes = [
+			scanSummary(pool.scan),
+			fragmentation !== null && fragmentation !== undefined ? `<span class="${fragmentation >= 75 ? 'c-red' : (fragmentation >= 50 ? 'c-yellow' : '')}">${fmtPct(fragmentation)} fragmented</span>` : null,
+			pool.errors ? `<span class="c-red">${pool.errors} device errors</span>` : null,
+			pool.status_detail ? `<b>${esc(pool.status_detail)}</b>` : null
+		].filter(Boolean).join(' · ');
+		const members = pool.disks.map((disk) => {
+			const device = devices[disk.name] || {};
+			const errors = disk.read_errors + disk.write_errors + disk.checksum_errors;
+			const temp = device.temp_c ?? (device.smart && device.smart.temp_c);
+			/* The always-shown facts come first, so the ones a phone hides never leave a stray separator. */
+			const facts = [
+				temp !== null && temp !== undefined ? `<span class="fact ${levelClass(temp, 55, 70)}">${Number(temp).toFixed(0)} °C</span>` : null,
+				errors ? `<span class="fact c-red">r${disk.read_errors} w${disk.write_errors} c${disk.checksum_errors} errors</span>` : '<span class="fact">no errors</span>',
+				disk.vdev ? `<span class="fact wide-only">${esc(disk.vdev)}</span>` : null,
+				device.size ? `<span class="fact wide-only">${fmtBytes(device.size, 0)}</span>` : null
+			].filter(Boolean).join('');
+			const state = tag(disk.status || 'UNKNOWN', disk.status === 'ONLINE' ? 'ok' : 'bad');
+			const role = disk.role && disk.role !== 'data' ? tag(disk.role, 'dim') : '';
+			return `<div class="member"><span class="disk">${esc(disk.name || disk.device || '?')}</span>${role}${state}<span class="facts">${facts}</span><span class="right wide-only">${ioRates(device.read_rate, device.write_rate)}</span></div>`;
+		}).join('');
+		const datasets = pool.datasets || [];
+		const datasetLines = datasets.slice(0, DATASETS_SHOWN).map((dataset) => {
+			const extra = [
+				dataset.snapshots_used ? `snap ${fmtBytes(dataset.snapshots_used)}` : null,
+				dataset.compress_ratio && dataset.compress_ratio >= 1.01 ? `${dataset.compress_ratio.toFixed(2)}x` : null
+			].filter(Boolean).join(' · ');
+			return `<div class="dataset"><span class="path" title="${esc(dataset.name)}">${esc(dataset.name)}</span>${barHtml(pool.total ? ((dataset.used || 0) / pool.total) * 100 : 0, 'purple')}<span class="value">${fmtBytes(dataset.used)}</span><span class="extra">${esc(extra)}</span></div>`;
+		}).join('');
+		const hidden = datasets.length - DATASETS_SHOWN;
+		const datasetBlock = datasets.length ? `<div class="datasets">${datasetLines}${hidden > 0 ? `<div class="more">+ ${hidden} smaller dataset${hidden === 1 ? '' : 's'}</div>` : ''}</div>` : '';
+		const hasUsage = pool.percent !== null && pool.percent !== undefined;
+		return `<div class="row">
+			<span>${statusDot(variant)}</span>
+			<div class="main"><span class="name">${esc(pool.name)}</span>${pool.layout ? `<span class="meta">${esc(pool.layout)}</span>` : ''}${pool.boot ? tag('boot', 'dim') : ''}${tag(pool.status || 'UNKNOWN', pool.healthy ? 'ok' : 'bad')}
+				<span class="right">${ioRates(sumRate(names, 'read_rate'), sumRate(names, 'write_rate'))}</span></div>
+			${hasUsage ? `<div class="usage">${labeledBarHtml(pool.percent, `${fmtBytes(pool.used)} used`, `${fmtBytes(pool.free)} free`)}<span class="pct ${levelClass(pool.percent, 75, 90)}">${fmtPct(pool.percent)}</span></div>` : ''}
+			<div class="sub">${notes}</div>
+			${members}
+			${datasetBlock}
+		</div>`;
+	});
+	byId('zfs-pools').innerHTML = poolRows.join('') ||
+		`<div class="c-comment">${nas.available ? 'no pools' : `no pool data: ${esc(nas.error || 'waiting for the TrueNAS API')}`}</div>`;
+
+	const arc = (data.zfs || {}).arc || {};
+	const container = byId('zfs-arc');
+	container.hidden = !arc.available;
+	if (!arc.available) return;
+	const has = (value) => value !== null && value !== undefined;
+	const summary = `${fmtBytes(arc.size)}${arc.max ? ` of ${fmtBytes(arc.max)} max` : ''}`;
+	const hitMeter = (label, percent, title) => has(percent)
+		? `<div class="meter" title="${title}"><span class="label">${label}</span>${barHtml(percent, 'reverse')}<span class="value ${levelClass(100 - percent, 15, 40)}">${fmtPct(percent, 1)}</span></div>` : '';
+	const sizeMeter = (label, value, variant) => has(value)
+		? `<div class="meter"><span class="label">${label}</span>${barHtml(arc.max ? (value / arc.max) * 100 : 0, variant)}<span class="value">${fmtBytes(value)}</span></div>` : '';
+	container.innerHTML = `<div class="arc-head"><span class="c-comment">arc</span><span class="right">${esc(summary)}</span></div>
+		<div class="meters">
+			${sizeMeter('size', arc.size, 'pink')}
+			${sizeMeter('target', arc.target, 'purple')}
+			${sizeMeter('mfu', arc.mfu_size, 'cyan')}
+			${sizeMeter('mru', arc.mru_size, 'cyan')}
+			${hitMeter('hits now', arc.hit_percent, 'share of reads served from the cache since the last sample')}
+			${hitMeter('hits boot', arc.hit_percent_since_boot, 'share of reads served from the cache since boot')}
+			${arc.l2_size ? `<div class="meter"><span class="label">l2arc</span>${barHtml(0)}<span class="value">${fmtBytes(arc.l2_size)}</span></div>` : ''}
+		</div>`;
+}
+
+/* The physical drives: model, size, temperature, SMART health and wear, and which pool each one is in. */
 function renderDisks(data) {
 	const disks = data.disks || {};
 	const mounts = disks.mounts || [];
 	const devices = disks.devices || {};
 	const read = Object.values(devices).reduce((sum, device) => sum + (device.read_rate || 0), 0);
 	const write = Object.values(devices).reduce((sum, device) => sum + (device.write_rate || 0), 0);
-	byId('disks-right').innerHTML = `<span class="c-purple">r ${fmtRate(read)}</span> <span class="c-green">w ${fmtRate(write)}</span>`;
+	byId('disks-right').innerHTML = ioRates(read, write);
 	graphs.disk.update([data.history.disk_read, data.history.disk_write], data.meta.interval);
 
-	/* Facts about one physical drive, shared by mount rows, pool members and unassigned disks. */
+	const poolOf = {};
+	for (const pool of disks.pools || []) {
+		for (const disk of pool.disks) if (disk.name) poolOf[disk.name] = pool.name;
+	}
+	const mountOf = {};
+	for (const mount of mounts) if (mount.base_device && !mountOf[mount.base_device]) mountOf[mount.base_device] = mount.mountpoint;
+
 	const deviceFacts = (device) => {
 		const smart = device.smart;
 		let smartHtml = '';
@@ -640,7 +716,7 @@ function renderDisks(data) {
 		}
 		const temp = device.temp_c ?? (smart && smart.temp_c);
 		const facts = [
-			device.transport ? `${esc(device.transport)}${device.rotational ? ' hdd' : (device.transport === 'nvme' || device.transport === 'sd card' ? '' : ' ssd')}` : null,
+			device.transport ? `${esc(device.transport)}${device.rotational ? ' hdd' : (device.transport === 'nvme' ? '' : ' ssd')}` : null,
 			device.size ? fmtBytes(device.size, 0) : null,
 			temp !== null && temp !== undefined ? `<span class="${levelClass(temp, 55, 70)}">${Number(temp).toFixed(0)} °C</span>` : null,
 			device.utilization !== null && device.utilization !== undefined ? `busy ${fmtPct(device.utilization)}` : null,
@@ -649,74 +725,20 @@ function renderDisks(data) {
 		].filter(Boolean).join(' · ');
 		return [facts, smartHtml].filter(Boolean).join(' · ');
 	};
-	const rates = (readRate, writeRate) => `<span class="c-purple">r ${fmtRate(readRate)}</span> <span class="c-green">w ${fmtRate(writeRate)}</span>`;
-	const sumRate = (names, key) => {
-		const values = names.map((name) => (devices[name] || {})[key]).filter((value) => value !== null && value !== undefined);
-		return values.length ? values.reduce((sum, value) => sum + value, 0) : null;
-	};
 
-	const pools = disks.pools || [];
-	const pooled = new Set();
-	const poolRows = pools.map((pool) => {
-		const names = pool.disks.map((disk) => disk.name).filter(Boolean);
-		names.forEach((name) => pooled.add(name));
-		const degraded = !pool.healthy || pool.errors > 0;
-		const variant = degraded ? 'bad' : (pool.warning || pool.percent >= 90 ? 'warn' : 'ok');
-		const scan = pool.scan;
-		let scanText = '';
-		if (scan && scan.state === 'SCANNING') {
-			scanText = `${esc(String(scan.function || 'scan').toLowerCase())} ${fmtPct(scan.percentage, 1)}${scan.seconds_left ? `, ${fmtDuration(scan.seconds_left)} left` : ''}`;
-		} else if (scan && scan.state === 'FINISHED') {
-			scanText = `last ${esc(String(scan.function || 'scan').toLowerCase())} ${esc(fmtAgoSeconds(scan.finished_at))}, ${scan.errors ? `<span class="c-red">${scan.errors} errors</span>` : 'no errors'}`;
-		} else if (scan && scan.state) {
-			scanText = `${esc(String(scan.function || 'scan').toLowerCase())} ${esc(String(scan.state).toLowerCase())}`;
-		}
-		const notes = [
-			scanText || 'never scrubbed',
-			pool.errors ? `<span class="c-red">${pool.errors} device errors</span>` : null,
-			pool.status_detail ? `<b>${esc(pool.status_detail)}</b>` : null
-		].filter(Boolean).join(' · ');
-		const members = pool.disks.map((disk) => {
-			const device = devices[disk.name] || {};
-			const errors = disk.read_errors + disk.write_errors + disk.checksum_errors;
-			const state = disk.status && disk.status !== 'ONLINE' ? tag(disk.status, 'bad') : '';
-			const errorText = errors ? `<span class="c-red">r${disk.read_errors} w${disk.write_errors} c${disk.checksum_errors} errors</span>` : '';
-			const role = disk.role && disk.role !== 'data' ? tag(disk.role, 'dim') : '';
-			return `<div class="member"><span class="disk" title="${esc(device.model || '')}">${esc(disk.name || disk.device || '?')}</span>${role}${state}<span>${[deviceFacts(device), errorText].filter(Boolean).join(' · ')}</span><span class="right">${rates(device.read_rate, device.write_rate)}</span></div>`;
-		}).join('');
-		const hasUsage = pool.percent !== null && pool.percent !== undefined;
+	const driveRows = Object.values(devices).sort((first, second) => first.name.localeCompare(second.name, undefined, { numeric: true })).map((device) => {
+		const smart = device.smart;
+		const variant = smart && smart.available ? (smart.passed === false ? 'bad' : (smart.warnings && smart.warnings.length ? 'warn' : 'ok')) : 'dim';
+		const home = poolOf[device.name] ? tag(poolOf[device.name], 'info')
+			: (mountOf[device.name] ? tag(mountOf[device.name], 'dim') : tag('not in a pool', 'dim'));
 		return `<div class="row">
 			<span>${statusDot(variant)}</span>
-			<div class="main"><span class="name">${esc(pool.name)}</span>${pool.layout ? `<span class="meta">${esc(pool.layout)}</span>` : ''}${tag('zfs', 'dim')}${tag(pool.status || 'UNKNOWN', pool.healthy ? 'ok' : 'bad')}
-				<span class="right">${rates(sumRate(names, 'read_rate'), sumRate(names, 'write_rate'))}</span></div>
-			${hasUsage ? `<div class="usage">${labeledBarHtml(pool.percent, `${fmtBytes(pool.used)} used`, `${fmtBytes(pool.free)} free`)}<span class="pct ${levelClass(pool.percent, 75, 90)}">${fmtPct(pool.percent)}</span></div>` : ''}
-			<div class="sub">${notes}</div>
-			${members}
-		</div>`;
-	});
-
-	const mountRows = mounts.map((mount) => {
-		const device = devices[mount.base_device] || {};
-		pooled.add(mount.base_device);
-		const subLine = deviceFacts(device);
-		return `<div class="row">
-			<span>${statusDot(mount.percent >= 90 ? 'bad' : (mount.percent >= 75 ? 'warn' : 'ok'))}</span>
-			<div class="main"><span class="name">${esc(mount.mountpoint)}</span><span class="meta">${esc(mount.device)}</span>${tag(mount.fstype, 'dim')}
-				<span class="right">${rates(device.read_rate, device.write_rate)}</span></div>
-			<div class="usage">${labeledBarHtml(mount.percent, `${fmtBytes(mount.used)} used`, `${fmtBytes(mount.free)} free`)}<span class="pct ${levelClass(mount.percent, 75, 90)}">${fmtPct(mount.percent)}</span></div>
-			${subLine ? `<div class="sub">${subLine}</div>` : ''}
-		</div>`;
-	});
-
-	/* Drives that belong to no pool and hold no mounted filesystem, such as new disks still being tested. */
-	const spareRows = Object.values(devices).filter((device) => !pooled.has(device.name)).map((device) => `<div class="row">
-			<span>${statusDot('dim')}</span>
-			<div class="main"><span class="name" title="${esc(device.model || '')}">${esc(device.name)}</span>${tag('not in a pool', 'dim')}
-				<span class="right">${rates(device.read_rate, device.write_rate)}</span></div>
+			<div class="main"><span class="name">${esc(device.name)}</span>${home}
+				<span class="right">${ioRates(device.read_rate, device.write_rate)}</span></div>
 			<div class="sub">${deviceFacts(device)}</div>
-		</div>`);
-
-	byId('disks-list').innerHTML = [...poolRows, ...mountRows, ...spareRows].join('') || '<div class="c-comment">no mounted block devices</div>';
+		</div>`;
+	});
+	byId('disks-list').innerHTML = driveRows.join('') || '<div class="c-comment">no drives found</div>';
 }
 
 function renderProcesses(data) {
@@ -1131,6 +1153,7 @@ function render(data) {
 	renderRouter(data);
 	renderTailscale(data);
 	renderServices(data);
+	renderZfs(data);
 	renderDisks(data);
 	renderProcesses(data);
 	renderErrors(data);

@@ -212,10 +212,10 @@ body {
 .meter .pct { width: 44px; text-align: right; flex: none; color: var(--fg); }
 .meters { display: flex; flex-direction: column; gap: 5px; }
 
-/* router sensors at the bottom of the net box */
-.router { display: flex; flex-direction: column; gap: 5px; padding-top: 6px; border-top: 1px dashed var(--current); font-size: 12px; }
-.router-head { display: flex; gap: 10px; align-items: baseline; }
-.router-head .right { margin-left: auto; color: var(--comment); font-variant-numeric: tabular-nums; }
+/* router sensors at the bottom of the net box, ARC statistics at the bottom of the zfs box */
+.router, .arc { display: flex; flex-direction: column; gap: 5px; padding-top: 6px; border-top: 1px dashed var(--current); font-size: 12px; }
+.router-head, .arc-head { display: flex; gap: 10px; align-items: baseline; }
+.router-head .right, .arc-head .right { margin-left: auto; color: var(--comment); font-variant-numeric: tabular-nums; }
 .router .meter .label { width: 104px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .router .meter .value { width: 56px; }
 .router .meter .limit { width: 42px; flex: none; color: var(--comment); white-space: nowrap; }
@@ -251,8 +251,9 @@ body {
 /* power */
 .source-line {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: 10px;
+	gap: 2px 10px;
 	font-size: 15px;
 	font-weight: 700;
 	letter-spacing: 0.5px;
@@ -264,10 +265,6 @@ body {
 .source-line.external { color: var(--green); background: rgba(80, 250, 123, 0.1); }
 .source-line.unknown { color: var(--yellow); background: rgba(241, 250, 140, 0.1); }
 .source-line small { font-weight: 400; font-size: 12px; color: var(--comment); margin-left: auto; letter-spacing: 0; }
-.flags { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 14px; font-size: 12px; }
-.flag { display: flex; justify-content: space-between; gap: 6px; }
-.flag .k { color: var(--comment); }
-.flag .v { white-space: nowrap; }
 
 /* lists */
 .list { display: flex; flex-direction: column; gap: 6px; }
@@ -307,6 +304,16 @@ body {
 .row .member { grid-column: 2; display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; font-size: 12px; color: var(--comment); margin-top: 2px; }
 .row .member .disk { color: var(--fg); font-weight: 600; min-width: 4.5em; }
 .row .member .right { color: var(--fg); }
+.row .member .facts { display: flex; flex-wrap: wrap; }
+.row .member .fact + .fact::before { content: '·'; margin: 0 0.6em; color: var(--comment); }
+.row .datasets { grid-column: 2; display: flex; flex-direction: column; gap: 2px; margin-top: 5px; padding-top: 4px; border-top: 1px dashed var(--current); font-size: 12px; }
+.row .dataset { display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
+.row .dataset .path { width: 30%; flex: none; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .dataset .value { width: 76px; flex: none; text-align: right; color: var(--fg); }
+.row .dataset .extra { width: 170px; flex: none; color: var(--comment); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .datasets .more { color: var(--comment); }
+.arc .meter .label { width: 72px; }
+.arc .meter .value { width: 76px; }
 .list-head { color: var(--comment); font-size: 12px; margin-top: 2px; }
 
 .viewer { padding: 6px 8px; border-radius: 5px; background: rgba(189, 147, 249, 0.1); font-size: 12px; }
@@ -441,4 +448,17 @@ body {
 	.dialog-close { margin-left: auto; }
 	.dialog-status { order: 3; flex-basis: 100%; margin-left: 0; }
 	.terminal { margin: 8px; font-size: 12px; }
+}
+
+/* phone layout: drop secondary detail instead of letting rows wrap into three lines */
+@media (max-width: 760px) {
+	.wide-only { display: none !important; }
+	.row .dataset .extra { display: none; }
+	.row .dataset .path { width: 45%; }
+	.source-line { font-size: 13px; }
+	.graph-label { gap: 8px; }
+	.proc-table th:nth-child(3), .proc-table td:nth-child(3),
+	.proc-table th:nth-child(4), .proc-table td:nth-child(4),
+	.proc-table .bar-col { display: none; }
+	.proc-table td.name { max-width: 130px; }
 }

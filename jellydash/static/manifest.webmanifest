@@ -1,7 +1,7 @@
 {
 	"name": "jellydash",
 	"short_name": "jellydash",
-	"description": "Diagnostics for the Pi 5 Jellyfin server: power, network, Tailscale, services, disks",
+	"description": "Diagnostics for the TrueNAS box: ZFS pools, drives, UPS, network, Tailscale, services",
 	"start_url": "./",
 	"scope": "./",
 	"display": "standalone",

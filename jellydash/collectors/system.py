@@ -8,8 +8,9 @@ import time
 
 from ..util import read_int, read_text
 from .hwmon import scan_hwmon
+from .zfs import read_arcstats
 
-PREFERRED_THERMAL_TYPES = ('cpu-thermal', 'cpu_thermal', 'x86_pkg_temp', 'coretemp', 'k10temp', 'soc_thermal')
+PREFERRED_THERMAL_TYPES = ('x86_pkg_temp', 'coretemp', 'k10temp')
 
 
 class SystemCollector:
@@ -27,9 +28,7 @@ class SystemCollector:
                 if '=' in line:
                     key, _, value = line.partition('=')
                     os_release[key.strip()] = value.strip().strip('"')
-            model = read_text('/proc/device-tree/model') or read_text('/sys/firmware/devicetree/base/model')
-            if not model:
-                model = read_text('/sys/devices/virtual/dmi/id/product_name') or platform.machine()
+            model = read_text('/sys/devices/virtual/dmi/id/product_name') or platform.machine()
             self._host_cache = {
                 'hostname': socket.gethostname(),
                 'model': model,
@@ -111,18 +110,10 @@ class SystemCollector:
             candidates.sort()
             return round(candidates[0][2], 1)
         for chip in scan_hwmon():
-            if chip['name'] in ('cpu_thermal', 'k10temp', 'coretemp', 'soc_thermal'):
+            if chip['name'] in ('coretemp', 'k10temp'):
                 temps = [reading['value'] for reading in chip['readings'] if reading['kind'] == 'temp']
                 if temps:
                     return round(temps[0], 1)
-        return None
-
-    @staticmethod
-    def zfs_arc_size():
-        for line in (read_text('/proc/spl/kstat/zfs/arcstats', '') or '').splitlines():
-            fields = line.split()
-            if len(fields) == 3 and fields[0] == 'size' and fields[2].isdigit():
-                return int(fields[2])
         return None
 
     @staticmethod
@@ -137,7 +128,7 @@ class SystemCollector:
         available = info.get('MemAvailable', info.get('MemFree', 0))
         # The ZFS ARC is a cache that shrinks under pressure, but the kernel counts it as plain
         # used memory, so without this a healthy NAS reads as nearly full.
-        arc = min(SystemCollector.zfs_arc_size() or 0, max(total - available, 0))
+        arc = min(read_arcstats().get('size', 0), max(total - available, 0))
         used = max(total - available - arc, 0)
         swap_total = info.get('SwapTotal', 0)
         swap_used = max(swap_total - info.get('SwapFree', 0), 0)

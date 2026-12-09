@@ -51,7 +51,7 @@
 		<div class="kv" id="mem-kv"></div>
 	</section>
 
-	<section class="box span-4" id="box-nas" hidden>
+	<section class="box span-4" id="box-nas">
 		<h2 class="title"><i>┤</i> truenas <i>├</i></h2>
 		<div class="title-right" id="nas-right">--</div>
 		<div id="nas-status" class="source-line"></div>
@@ -59,13 +59,28 @@
 		<div class="list" id="nas-alerts"></div>
 	</section>
 
+	<section class="box span-6" id="box-zfs">
+		<h2 class="title"><i>┤</i> zfs <i>├</i></h2>
+		<div class="title-right" id="zfs-right">--</div>
+		<div class="list" id="zfs-pools"></div>
+		<div class="arc" id="zfs-arc" hidden></div>
+	</section>
+
+	<section class="box span-6" id="box-disks">
+		<h2 class="title"><i>┤</i> disks <i>├</i></h2>
+		<div class="title-right" id="disks-right">--</div>
+		<div class="graph-wrap short">
+			<canvas id="disk-graph"></canvas>
+			<div class="graph-label" id="disk-graph-label"></div>
+		</div>
+		<div class="list" id="disks-list"></div>
+	</section>
+
 	<section class="box span-4" id="box-power">
 		<h2 class="title"><i>┤</i> power <i>├</i></h2>
 		<div class="title-right" id="power-right">--</div>
 		<div id="power-source" class="source-line"></div>
 		<div id="power-battery"></div>
-		<div class="kv" id="power-kv"></div>
-		<div class="flags" id="power-flags"></div>
 		<div class="graph-wrap short hidden" id="power-graph-wrap">
 			<canvas id="power-graph"></canvas>
 			<div class="graph-label" id="power-graph-label"></div>
@@ -93,20 +108,10 @@
 		<div class="list" id="ts-peers"></div>
 	</section>
 
-	<section class="box span-4" id="box-services">
+	<section class="box span-6" id="box-services">
 		<h2 class="title"><i>┤</i> services <i>├</i></h2>
 		<div class="title-right" id="services-right">--</div>
 		<div class="list" id="services-list"></div>
-	</section>
-
-	<section class="box span-6" id="box-disks">
-		<h2 class="title"><i>┤</i> disks <i>├</i></h2>
-		<div class="title-right" id="disks-right">--</div>
-		<div class="graph-wrap short">
-			<canvas id="disk-graph"></canvas>
-			<div class="graph-label" id="disk-graph-label"></div>
-		</div>
-		<div class="list" id="disks-list"></div>
 	</section>
 
 	<section class="box span-6" id="box-proc">
