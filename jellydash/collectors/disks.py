@@ -29,7 +29,7 @@ class DiskCollector:
         self._api_temperatures = {}
 
     def set_truenas(self, pools, temperatures):
-        """Hand over the ZFS pools (None when TrueNAS is not in use) and the API's disk temperatures."""
+        """Hand over the ZFS pools and disk temperatures from the TrueNAS API (None until it first answers)."""
         self._pools = pools
         self._api_temperatures = temperatures or {}
 
@@ -205,7 +205,7 @@ class DiskCollector:
         code, output, error = run(self.smartctl_command + ['--json=c', '-n', 'standby', '-H', '-A', '-i', f'/dev/{name}'],
                                   timeout=20, use_sudo=True)
         if code is None:
-            return {'available': False, 'detail': error or 'smartctl unavailable (apt install smartmontools)'}
+            return {'available': False, 'detail': error or 'smartctl unavailable (check disks.smartctl_command)'}
         try:
             data = json.loads(output) if output.strip() else {}
         except ValueError:

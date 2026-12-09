@@ -16,6 +16,7 @@ from .collectors.services import ServiceCollector
 from .collectors.system import SystemCollector
 from .collectors.tailscale import collect_tailscale
 from .collectors.truenas import TrueNASCollector
+from .collectors.zfs import ArcCollector
 from .docker_api import DockerClient
 
 
@@ -26,6 +27,7 @@ class Sampler:
         self.slow_interval = float(server_config.get('slow_interval', 10.0))
         history_points = int(server_config.get('history_points', 180))
         self.system = SystemCollector()
+        self.arc = ArcCollector()
         self.power = PowerCollector(config['ups'])
         self.network = NetworkCollector(config['network'])
         self.disks = DiskCollector(config['disks'])
@@ -39,7 +41,8 @@ class Sampler:
         self.tailscale_container = str(config['tailscale'].get('container') or '')
         self._lock = threading.Lock()
         self._data = {'host': {}, 'cpu': {}, 'mem': {}, 'power': {}, 'network': {}, 'disks': {},
-                      'processes': {}, 'tailscale': {}, 'services': [], 'router': {}, 'truenas': {}, 'errors': {},
+                      'processes': {}, 'tailscale': {}, 'services': [], 'router': {}, 'truenas': {}, 'zfs': {},
+                      'errors': {},
                       'sampled_at': None}
         self._history = {
             'timestamps': deque(maxlen=history_points),
@@ -51,8 +54,7 @@ class Sampler:
             'net_tx': deque(maxlen=history_points),
             'disk_read': deque(maxlen=history_points),
             'disk_write': deque(maxlen=history_points),
-            'battery': deque(maxlen=history_points),
-            'power_w': deque(maxlen=history_points)
+            'battery': deque(maxlen=history_points)
         }
         self._history_points = history_points
         self._stop = threading.Event()
@@ -93,7 +95,8 @@ class Sampler:
             results = {}
             errors = {}
             for name, function in (('host', self.system.host), ('cpu', self.system.cpu),
-                                   ('mem', self.system.memory), ('power', self.power.collect),
+                                   ('mem', self.system.memory), ('zfs', self.arc.collect),
+                                   ('power', self.power.collect),
                                    ('network', self.network.collect), ('disks', self.disks.collect),
                                    ('processes', self.processes.collect)):
                 value, error = self._run(name, function)
@@ -134,9 +137,7 @@ class Sampler:
         writes = [device['write_rate'] for device in devices.values() if device.get('write_rate') is not None]
         history['disk_read'].append(sum(reads) if reads else None)
         history['disk_write'].append(sum(writes) if writes else None)
-        power = results.get('power') or {}
-        history['battery'].append((power.get('ups') or {}).get('percent'))
-        history['power_w'].append((power.get('psu') or {}).get('total_power_w'))
+        history['battery'].append(((results.get('power') or {}).get('ups') or {}).get('percent'))
 
     def _slow_loop(self):
         while not self._stop.is_set():

@@ -17,9 +17,9 @@ fi
 STAGING="$(ssh "$TARGET" 'mktemp -d')"
 echo "==> copying to $TARGET:$STAGING"
 if command -v rsync >/dev/null && ssh "$TARGET" 'command -v rsync >/dev/null'; then
-	rsync -az --exclude '__pycache__' "$SOURCE_DIR/jellydash" "$SOURCE_DIR/deploy" "$TARGET:$STAGING/"
+	rsync -az --exclude '__pycache__' "$SOURCE_DIR/jellydash" "$SOURCE_DIR/deploy" "$SOURCE_DIR/config.example.toml" "$TARGET:$STAGING/"
 else
-	scp -rq "$SOURCE_DIR/jellydash" "$SOURCE_DIR/deploy" "$TARGET:$STAGING/"
+	scp -rq "$SOURCE_DIR/jellydash" "$SOURCE_DIR/deploy" "$SOURCE_DIR/config.example.toml" "$TARGET:$STAGING/"
 fi
 echo "==> installing (sudo on the NAS)"
 ssh -t "$TARGET" "sudo env JELLYDASH_NAS_DIR='${JELLYDASH_NAS_DIR:-/mnt/fast/appdata/jellydash}' bash '$STAGING/deploy/truenas/install.sh'; status=\$?; rm -rf '$STAGING'; exit \$status"

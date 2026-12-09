@@ -1,4 +1,4 @@
-"""TrueNAS: ZFS pools, alerts and version over the JSON-RPC 2.0 WebSocket API (/api/current).
+"""TrueNAS: ZFS pools, datasets, alerts and version over the JSON-RPC 2.0 WebSocket API (/api/current).
 
 The REST API is deprecated and goes away in TrueNAS 27, so only the WebSocket API is used.
 TrueNAS revokes an API key the moment it is sent over a connection without TLS, so this
@@ -20,6 +20,8 @@ RETRY_AFTER_FAILURE_SECONDS = 30
 RETRY_AFTER_REJECTED_KEY_SECONDS = 300
 SYSTEM_INFO_REFRESH_SECONDS = 600
 TEMPERATURE_REFRESH_SECONDS = 300
+DATASET_REFRESH_SECONDS = 60
+DATASET_PROPERTIES = ['used', 'available', 'usedbysnapshots', 'compressratio']
 ALERT_LEVEL_ORDER = ['EMERGENCY', 'ALERT', 'CRITICAL', 'ERROR', 'WARNING', 'NOTICE', 'INFO']
 
 
@@ -116,19 +118,33 @@ def _plain_text(markup):
     return re.sub(r'\s+', ' ', html.unescape(re.sub(r'<[^>]+>', '', text))).strip()
 
 
-def _leaf_disks(vdev, role):
-    """Flatten a vdev into its member disks, whatever the nesting (mirror, raidz, replacing, spare)."""
+def _number(value):
+    """ZFS hands numbers over as text now and then ("3" percent fragmentation, "1.25x" compression)."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return value
+    try:
+        return float(str(value).rstrip('%x'))
+    except ValueError:
+        return None
+
+
+def _leaf_disks(vdev, role, group=None):
+    """Flatten a vdev into its member disks, whatever the nesting (mirror, raidz, replacing, spare).
+    Each disk remembers the top-level vdev it belongs to (mirror-0, raidz1-1); a lone disk has none."""
     children = vdev.get('children') or []
     if children:
         disks = []
         for child in children:
-            disks.extend(_leaf_disks(child, role))
+            disks.extend(_leaf_disks(child, role, group or vdev.get('name')))
         return disks
     stats = vdev.get('stats') or {}
     return [{
         'name': vdev.get('disk'),
         'device': vdev.get('device') or vdev.get('name'),
         'role': role,
+        'vdev': group,
         'status': vdev.get('status'),
         'read_errors': stats.get('read_errors') or 0,
         'write_errors': stats.get('write_errors') or 0,
@@ -146,7 +162,28 @@ def _layout(data_vdevs):
     return ' + '.join(kinds)
 
 
-def summarize_pool(pool, dataset=None, boot=False):
+def summarize_datasets(datasets):
+    """Group the datasets directly under each pool root (tank/media, not tank/media/films) by pool,
+    largest first. A dataset's used space already includes everything beneath it."""
+    by_pool = {}
+    for dataset in datasets:
+        identifier = str(dataset.get('id') or '')
+        if identifier.count('/') != 1:
+            continue
+        used = (dataset.get('used') or {}).get('parsed')
+        by_pool.setdefault(identifier.split('/')[0], []).append({
+            'name': identifier,
+            'type': dataset.get('type'),
+            'used': used if isinstance(used, int) else None,
+            'snapshots_used': _number((dataset.get('usedbysnapshots') or {}).get('parsed')),
+            'compress_ratio': _number((dataset.get('compressratio') or {}).get('parsed'))
+        })
+    for entries in by_pool.values():
+        entries.sort(key=lambda entry: -(entry['used'] or 0))
+    return by_pool
+
+
+def summarize_pool(pool, dataset=None, boot=False, datasets=None):
     topology = pool.get('topology') or {}
     disks = []
     for role in ('data', 'special', 'dedup', 'log', 'cache', 'spare'):
@@ -175,6 +212,8 @@ def summarize_pool(pool, dataset=None, boot=False):
         'used': used,
         'free': available,
         'percent': round(100.0 * used / total, 1) if total and used is not None else None,
+        'fragmentation': _number(pool.get('fragmentation')),
+        'datasets': datasets or [],
         'disks': disks,
         'errors': sum(disk['read_errors'] + disk['write_errors'] + disk['checksum_errors'] for disk in disks),
         'scan': {
@@ -191,7 +230,6 @@ def summarize_pool(pool, dataset=None, boot=False):
 
 class TrueNASCollector:
     def __init__(self, config):
-        self.enabled = bool(config.get('enabled'))
         self.url = str(config.get('url') or '').strip()
         self.api_key = (os.environ.get('JELLYDASH_TRUENAS_API_KEY') or str(config.get('api_key') or '')).strip()
         self.show_boot_pool = bool(config.get('show_boot_pool', True))
@@ -201,6 +239,9 @@ class TrueNASCollector:
         self._info_checked = 0.0
         self._temperatures = {}
         self._temperatures_checked = 0.0
+        self._datasets = {}
+        self._datasets_checked = None
+        self._datasets_problem = None
 
     def _optional(self, problems, method, *params):
         """Extras must not take the pool list down with them: note the refusal and carry on."""
@@ -210,10 +251,23 @@ class TrueNASCollector:
             problems.append(str(error))
             return None
 
+    def _refresh_datasets(self, pool_names, now):
+        """The dataset tree changes slowly and is the largest answer, so it is asked for once a minute.
+        A refusal is remembered, so the page keeps saying why the dataset lines are missing."""
+        if self._datasets_checked is not None and now - self._datasets_checked < DATASET_REFRESH_SECONDS:
+            return
+        self._datasets_checked = now
+        try:
+            datasets = self._client.call('pool.dataset.query', [['pool', 'in', pool_names]],
+                                         {'extra': {'properties': DATASET_PROPERTIES}})
+        except RpcError as error:
+            self._datasets_problem = str(error)
+            return
+        self._datasets = summarize_datasets(datasets or [])
+        self._datasets_problem = None
+
     def collect(self, disk_names=()):
-        if not self.enabled:
-            return {'enabled': False}
-        result = {'enabled': True, 'available': False, 'error': None, 'problems': [], 'url': self.url,
+        result = {'available': False, 'error': None, 'problems': [], 'url': self.url,
                   'version': None, 'product': None, 'pools': [], 'alerts': [], 'temperatures': {}}
         if not self.api_key:
             result['error'] = 'no API key: set truenas.api_key in the config or JELLYDASH_TRUENAS_API_KEY'
@@ -229,7 +283,12 @@ class TrueNASCollector:
             datasets = self._optional(problems, 'pool.dataset.query', [['id', 'in', names]],
                                       {'extra': {'retrieve_children': False, 'properties': ['used', 'available']}})
             dataset_by_name = {dataset.get('id'): dataset for dataset in datasets or []}
-            result['pools'] = [summarize_pool(pool, dataset_by_name.get(pool.get('name'))) for pool in pools]
+            self._refresh_datasets(names, now)
+            if self._datasets_problem:
+                problems.append(self._datasets_problem)
+            result['pools'] = [summarize_pool(pool, dataset_by_name.get(pool.get('name')),
+                                              datasets=self._datasets.get(pool.get('name')))
+                               for pool in pools]
             if self.show_boot_pool:
                 boot_pool = self._optional(problems, 'boot.get_state')
                 if boot_pool:
