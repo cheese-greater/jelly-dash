@@ -29,101 +29,115 @@
 </header>
 
 <main class="grid">
-	<section class="box span-5" id="box-cpu">
-		<h2 class="title"><i>┤</i> cpu <i>├</i></h2>
-		<div class="title-right" id="cpu-right">--</div>
-		<div class="graph-wrap tall">
-			<canvas id="cpu-graph"></canvas>
-			<div class="graph-label" id="cpu-graph-label"></div>
-		</div>
-		<div class="cores" id="cpu-cores"></div>
-		<div class="kv" id="cpu-kv"></div>
-	</section>
+	<div class="column column-system">
+		<section class="box" id="box-cpu">
+			<h2 class="title"><i>┤</i> cpu <i>├</i></h2>
+			<div class="title-right" id="cpu-right">--</div>
+			<div class="graph-wrap tall">
+				<canvas id="cpu-graph"></canvas>
+				<div class="graph-label" id="cpu-graph-label"></div>
+			</div>
+			<div class="cores" id="cpu-cores"></div>
+			<div class="kv" id="cpu-kv"></div>
+			<div class="arc" id="cpu-gpu" hidden></div>
+		</section>
 
-	<section class="box span-3" id="box-mem">
-		<h2 class="title"><i>┤</i> mem <i>├</i></h2>
-		<div class="title-right" id="mem-right">--</div>
-		<div class="graph-wrap short">
-			<canvas id="mem-graph"></canvas>
-			<div class="graph-label" id="mem-graph-label"></div>
-		</div>
-		<div class="meters" id="mem-meters"></div>
-		<div class="kv" id="mem-kv"></div>
-	</section>
+		<section class="box" id="box-mem">
+			<h2 class="title"><i>┤</i> mem <i>├</i></h2>
+			<div class="title-right" id="mem-right">--</div>
+			<div class="graph-wrap short">
+				<canvas id="mem-graph"></canvas>
+				<div class="graph-label" id="mem-graph-label"></div>
+			</div>
+			<div class="meters" id="mem-meters"></div>
+			<div class="kv" id="mem-kv"></div>
+		</section>
 
-	<section class="box span-4" id="box-nas">
-		<h2 class="title"><i>┤</i> truenas <i>├</i></h2>
-		<div class="title-right" id="nas-right">--</div>
-		<div id="nas-status" class="source-line"></div>
-		<div class="kv" id="nas-kv"></div>
-		<div class="list" id="nas-alerts"></div>
-	</section>
+		<section class="box" id="box-power">
+			<h2 class="title"><i>┤</i> power <i>├</i></h2>
+			<div class="title-right" id="power-right">--</div>
+			<div id="power-source" class="source-line"></div>
+			<div id="power-battery"></div>
+			<div class="graph-wrap short hidden" id="power-graph-wrap">
+				<canvas id="power-graph"></canvas>
+				<div class="graph-label" id="power-graph-label"></div>
+			</div>
+		</section>
 
-	<section class="box span-6" id="box-zfs">
-		<h2 class="title"><i>┤</i> zfs <i>├</i></h2>
-		<div class="title-right" id="zfs-right">--</div>
-		<div class="list" id="zfs-pools"></div>
-		<div class="arc" id="zfs-arc" hidden></div>
-	</section>
+		<section class="box" id="box-proc">
+			<h2 class="title"><i>┤</i> proc <i>├</i></h2>
+			<div class="title-right" id="proc-right">--</div>
+			<div class="table-wrap">
+				<table class="proc-table" id="proc-table">
+					<thead><tr><th class="num">pid</th><th>name</th><th>user</th><th class="num">thr</th><th class="num">mem</th><th class="num">cpu%</th><th class="bar-col"></th></tr></thead>
+					<tbody></tbody>
+				</table>
+			</div>
+		</section>
+	</div>
 
-	<section class="box span-6" id="box-disks">
-		<h2 class="title"><i>┤</i> disks <i>├</i></h2>
-		<div class="title-right" id="disks-right">--</div>
-		<div class="graph-wrap short">
-			<canvas id="disk-graph"></canvas>
-			<div class="graph-label" id="disk-graph-label"></div>
-		</div>
-		<div class="list" id="disks-list"></div>
-	</section>
+	<div class="column column-storage">
+		<section class="box" id="box-zfs">
+			<h2 class="title"><i>┤</i> zfs <i>├</i></h2>
+			<div class="title-right" id="zfs-right">--</div>
+			<div class="list" id="zfs-pools"></div>
+			<div class="arc" id="zfs-arc" hidden></div>
+		</section>
 
-	<section class="box span-4" id="box-power">
-		<h2 class="title"><i>┤</i> power <i>├</i></h2>
-		<div class="title-right" id="power-right">--</div>
-		<div id="power-source" class="source-line"></div>
-		<div id="power-battery"></div>
-		<div class="graph-wrap short hidden" id="power-graph-wrap">
-			<canvas id="power-graph"></canvas>
-			<div class="graph-label" id="power-graph-label"></div>
-		</div>
-	</section>
+		<section class="box" id="box-disks">
+			<h2 class="title"><i>┤</i> disks <i>├</i></h2>
+			<div class="title-right" id="disks-right">--</div>
+			<div class="graph-wrap short">
+				<canvas id="disk-graph"></canvas>
+				<div class="graph-label" id="disk-graph-label"></div>
+			</div>
+			<div class="list" id="disks-list"></div>
+		</section>
+	</div>
 
-	<section class="box span-4" id="box-net">
-		<h2 class="title"><i>┤</i> net <i>├</i></h2>
-		<div class="title-right" id="net-right">--</div>
-		<div id="net-primary"></div>
-		<div class="graph-wrap short">
-			<canvas id="net-graph"></canvas>
-			<div class="graph-label" id="net-graph-label"></div>
-		</div>
-		<div class="list" id="net-list"></div>
-		<div class="router" id="net-router" hidden></div>
-	</section>
+	<div class="column column-status">
+		<section class="box" id="box-nas">
+			<h2 class="title"><i>┤</i> truenas <i>├</i></h2>
+			<div class="title-right" id="nas-right">--</div>
+			<div id="nas-status" class="source-line"></div>
+			<div class="kv" id="nas-kv"></div>
+			<div class="list" id="nas-alerts"></div>
+		</section>
 
-	<section class="box span-4" id="box-tailscale">
-		<h2 class="title"><i>┤</i> tailscale <i>├</i></h2>
-		<div class="title-right" id="ts-right">--</div>
-		<div class="kv" id="ts-kv"></div>
-		<div id="ts-health"></div>
-		<div id="ts-viewer" class="viewer"></div>
-		<div class="list" id="ts-peers"></div>
-	</section>
+		<section class="box" id="box-alerts">
+			<h2 class="title"><i>┤</i> temp alerts <i>├</i></h2>
+			<div class="title-right" id="alerts-right">--</div>
+			<div class="health" id="alerts-error" hidden></div>
+			<div class="list" id="alerts-list"></div>
+		</section>
 
-	<section class="box span-6" id="box-services">
-		<h2 class="title"><i>┤</i> services <i>├</i></h2>
-		<div class="title-right" id="services-right">--</div>
-		<div class="list" id="services-list"></div>
-	</section>
+		<section class="box" id="box-net">
+			<h2 class="title"><i>┤</i> net <i>├</i></h2>
+			<div class="title-right" id="net-right">--</div>
+			<div id="net-primary"></div>
+			<div class="graph-wrap short">
+				<canvas id="net-graph"></canvas>
+				<div class="graph-label" id="net-graph-label"></div>
+			</div>
+			<div class="list" id="net-list"></div>
+			<div class="router" id="net-router" hidden></div>
+		</section>
 
-	<section class="box span-6" id="box-proc">
-		<h2 class="title"><i>┤</i> proc <i>├</i></h2>
-		<div class="title-right" id="proc-right">--</div>
-		<div class="table-wrap">
-			<table class="proc-table" id="proc-table">
-				<thead><tr><th class="num">pid</th><th>name</th><th>user</th><th class="num">thr</th><th class="num">mem</th><th class="num">cpu%</th><th class="bar-col"></th></tr></thead>
-				<tbody></tbody>
-			</table>
-		</div>
-	</section>
+		<section class="box" id="box-tailscale">
+			<h2 class="title"><i>┤</i> tailscale <i>├</i></h2>
+			<div class="title-right" id="ts-right">--</div>
+			<div class="kv" id="ts-kv"></div>
+			<div id="ts-health"></div>
+			<div id="ts-viewer" class="viewer"></div>
+			<div class="list" id="ts-peers"></div>
+		</section>
+
+		<section class="box" id="box-services">
+			<h2 class="title"><i>┤</i> services <i>├</i></h2>
+			<div class="title-right" id="services-right">--</div>
+			<div class="list" id="services-list"></div>
+		</section>
+	</div>
 </main>
 
 <footer class="footer">

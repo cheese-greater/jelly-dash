@@ -83,6 +83,27 @@ socket = "/var/run/docker.sock"     # used for `docker = ...` services and for [
 # Tailscale runs as a TrueNAS app, so its status is read inside that container (a glob works).
 container = "ix-tailscale-*"
 
+# Critical temperatures. When a sensor reaches its limit the dashboard records one alert with
+# what the NAS was doing at that moment: the apps and host processes using CPU and the disks
+# moving data. The router's sensors use the limits the router itself reports.
+[alerts]
+enabled = true
+cpu_critical_c = 90
+hdd_critical_c = 55       # spinning drives
+ssd_critical_c = 70       # SATA SSDs
+nvme_critical_c = 75
+clear_margin_c = 5        # an excursion ends once the sensor is this far below its limit
+# Going critical again within this long of the last excursion extends that alert (it counts
+# the excursions) instead of adding another, so one sensor adds at most one alert per window.
+merge_minutes = 30
+retention_days = 5        # alerts older than this are dropped
+max_alerts = 50           # when full, the oldest finished alert goes first
+busy_cpu_percent = 5      # record apps and processes using at least this share of the whole CPU
+busy_disk_mib_per_second = 5   # record disks reading or writing at least this fast
+# Where alerts survive a restart; the app YAML mounts a writable directory at /data. Without
+# it alerts still work but are lost when the app restarts.
+state_file = "/data/alerts.json"
+
 # Services: each entry may name a docker container (a glob such as "ix-jellyfin-*" works), a
 # health URL and a version URL (JSON, with a dotted key). Whatever exists is used; the rest is
 # ignored. url, version_url and docker may be lists: the first that answers or exists is used.

@@ -18,6 +18,8 @@ class ProcessCollector:
         self._user_cache = {}
         self._passwd_users = {}
         self._passwd_modified = None
+        # Every process of the last sample, not just the top few: the temperature alerts total these per app.
+        self.last_usage = []
 
     def _load_passwd_file(self):
         """In a container with the host's PID namespace the uids belong to the host, so names
@@ -103,9 +105,10 @@ class ProcessCollector:
                 'cpu': round(max(cpu_percent, 0.0), 1),
                 'mem': rss_bytes
             })
+        self.last_usage = processes
         self._previous = current
         self._previous_time = now
-        processes.sort(key=lambda process: (process['cpu'], process['mem']), reverse=True)
+        processes = sorted(processes, key=lambda process: (process['cpu'], process['mem']), reverse=True)
         return {'count': total, 'running': running, 'top': processes[:self.top_count]}
 
     @staticmethod

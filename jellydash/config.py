@@ -63,6 +63,20 @@ DEFAULT_CONFIG = {
         'timeout': 10.0,
         'show_boot_pool': True
     },
+    'alerts': {
+        'enabled': True,
+        'cpu_critical_c': 90,
+        'hdd_critical_c': 55,
+        'ssd_critical_c': 70,
+        'nvme_critical_c': 75,
+        'clear_margin_c': 5,
+        'merge_minutes': 30,
+        'retention_days': 5,
+        'max_alerts': 50,
+        'busy_cpu_percent': 5,
+        'busy_disk_mib_per_second': 5,
+        'state_file': '/data/alerts.json'
+    },
     'actions': [],
     'services': [
         {

@@ -21,6 +21,8 @@ rm -rf "$APP_DIR/jellydash"
 cp -r "$SOURCE_DIR/jellydash" "$APP_DIR/"
 find "$APP_DIR/jellydash" -name '__pycache__' -type d -prune -exec rm -rf {} +
 cp "$SOURCE_DIR/deploy/truenas/app.yaml" "$APP_DIR/app.yaml"
+# Mounted writable at /data: the temperature alerts are stored here.
+mkdir -p "$APP_DIR/data"
 if [[ ! -f "$APP_DIR/config.toml" ]]; then
 	cp "$SOURCE_DIR/config.example.toml" "$APP_DIR/config.toml"
 fi
