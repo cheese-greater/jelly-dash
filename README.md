@@ -6,14 +6,18 @@ library only: no pip, no node, nothing to build. It runs on the NAS as a Custom 
 
 It shows, refreshing every two seconds:
 
-- **cpu / mem**: per-core bars, history graphs, frequency, temperature, load; the ZFS ARC gets
-  its own memory bar and does not count as used memory
+- **cpu / mem**: per-core bars, history graphs, frequency, temperature, load, and the
+  integrated GPU (busy share per engine and the processes using it, such as a transcode); the
+  ZFS ARC gets its own memory bar and does not count as used memory
 - **truenas**: version, overall health, and the alerts from the bell in the TrueNAS UI (SMART
   failures, degraded pools, failed tasks)
+- **temp alerts**: one entry each time the CPU, a drive or a router sensor reaches its critical
+  temperature, with the peak, how long it lasted, and what the NAS was doing when it began
+  (CPU use per app and host process, the disks moving data, load, fan); kept for five days
 - **zfs**: one row per pool (layout, status, usable space as the TrueNAS UI counts it, last
   scrub, fragmentation, device errors), its vdev members with their read/write/checksum error
   counters, the largest datasets with snapshot space and compression ratio, the boot pool, and
-  the ARC (size against its maximum, target, MFU/MRU split, hit rate)
+  the read cache (how much RAM the ARC holds and the share of reads it serves)
 - **disks**: every physical drive with model, size, temperature, busy time, SMART health and
   wear, the pool it belongs to, read/write rates and a graph
 - **power**: mains vs battery from the UPS through NUT (TrueNAS's UPS service): charge,
@@ -43,7 +47,7 @@ with the code bind-mounted from a dataset.
 3. **Files.** Enable the SSH service (System, Services), then from this machine:
 
    ```sh
-   ./deploy/truenas/push.sh truenas_admin@truenas-scale
+   ./deploy/truenas/push.sh truenas_admin@truenas.local
    ```
 
    Put the target in `deploy/truenas/target` (gitignored) to drop the argument next time. The
@@ -110,6 +114,11 @@ likely to need a change:
 - **router**: `[router] url` points at a JSON endpoint on the router that lists its temperature
   sensors and fan speed (the format is in the example config). The certificate is not verified
   by default, since routers serve a self-signed one. Set `url = ""` to hide the section.
+- **alerts**: `[alerts]` sets the critical temperatures (CPU, HDD, SSD, NVMe; the router's
+  sensors use their own limits). An excursion ends once the sensor is `clear_margin_c` below
+  its limit, and going critical again within `merge_minutes` extends the same alert instead of
+  adding one. Alerts live for `retention_days`, at most `max_alerts` of them, in
+  `/data/alerts.json` (the `data` directory of the app's dataset, mounted writable by the YAML).
 - **actions**: optional top-bar buttons that run a command inside the container and stream its
   output into a dialog. None are defined by default.
 
@@ -126,9 +135,10 @@ the page still renders.
 ## Layout
 
 - `jellydash/server.py`: threaded HTTP server; `/` serves the page, `/api/status` the JSON
-- `jellydash/sampler.py`: background threads (fast loop for cpu/mem/arc/net/disk/power/processes,
+- `jellydash/sampler.py`: background threads (fast loop for cpu/mem/gpu/arc/net/disk/power/processes,
   slow loop for the TrueNAS API, tailscale, services, router and SMART) plus the ring-buffer
   history for the graphs
+- `jellydash/alerts.py`: the critical temperature alerts and their JSON store
 - `jellydash/collectors/`: one module per data source, all read-only and failure-tolerant
 - `jellydash/websocket.py`, `jellydash/docker_api.py`: small standard-library clients for the
   TrueNAS API and the Docker Engine socket

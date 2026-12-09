@@ -7,7 +7,9 @@ import traceback
 from collections import deque
 
 from . import __version__
+from .alerts import TemperatureAlerts
 from .collectors.disks import DiskCollector
+from .collectors.gpu import GpuCollector
 from .collectors.network import NetworkCollector
 from .collectors.power import PowerCollector
 from .collectors.processes import ProcessCollector
@@ -28,6 +30,7 @@ class Sampler:
         history_points = int(server_config.get('history_points', 180))
         self.system = SystemCollector()
         self.arc = ArcCollector()
+        self.gpu = GpuCollector()
         self.power = PowerCollector(config['ups'])
         self.network = NetworkCollector(config['network'])
         self.disks = DiskCollector(config['disks'])
@@ -38,9 +41,10 @@ class Sampler:
         self.services = ServiceCollector(config['services'], self.docker)
         self.router = RouterCollector(config['router'])
         self.truenas = TrueNASCollector(config['truenas'])
+        self.alerts = TemperatureAlerts(config['alerts'], self.docker)
         self.tailscale_container = str(config['tailscale'].get('container') or '')
         self._lock = threading.Lock()
-        self._data = {'host': {}, 'cpu': {}, 'mem': {}, 'power': {}, 'network': {}, 'disks': {},
+        self._data = {'host': {}, 'cpu': {}, 'mem': {}, 'gpu': {}, 'power': {}, 'network': {}, 'disks': {},
                       'processes': {}, 'tailscale': {}, 'services': [], 'router': {}, 'truenas': {}, 'zfs': {},
                       'errors': {},
                       'sampled_at': None}
@@ -72,6 +76,7 @@ class Sampler:
             history = {key: list(value) for key, value in self._history.items() if key != 'cores'}
             history['cores'] = [list(core) for core in self._history['cores']]
         data['history'] = history
+        data['alerts'] = self.alerts.summary()
         data['meta'] = {'now': time.time(), 'interval': self.interval, 'version': __version__,
                         'history_points': self._history_points}
         return data
@@ -96,6 +101,7 @@ class Sampler:
             errors = {}
             for name, function in (('host', self.system.host), ('cpu', self.system.cpu),
                                    ('mem', self.system.memory), ('zfs', self.arc.collect),
+                                   ('gpu', self.gpu.collect),
                                    ('power', self.power.collect),
                                    ('network', self.network.collect), ('disks', self.disks.collect),
                                    ('processes', self.processes.collect)):
@@ -112,6 +118,15 @@ class Sampler:
                 self._data['errors'].update(errors)
                 self._data['sampled_at'] = time.time()
                 self._append_history(results)
+                router = self._data.get('router') or {}
+            _, alerts_error = self._run('alerts', self.alerts.observe, results.get('cpu') or {},
+                                        results.get('mem') or {}, results.get('disks') or {}, router,
+                                        self.processes.last_usage, results.get('gpu') or {})
+            with self._lock:
+                if alerts_error:
+                    self._data['errors']['alerts'] = alerts_error
+                else:
+                    self._data['errors'].pop('alerts', None)
             elapsed = time.monotonic() - started
             self._stop.wait(max(self.interval - elapsed, 0.2))
 

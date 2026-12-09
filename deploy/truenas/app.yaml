@@ -20,6 +20,8 @@ services:
       PYTHONDONTWRITEBYTECODE: "1"
     volumes:
       - /mnt/fast/appdata/jellydash:/app:ro
+      # The only writable path: the temperature alerts are kept here across restarts.
+      - /mnt/fast/appdata/jellydash/data:/data
       # App status and `tailscale status` inside the Tailscale app. This socket is root-equivalent
       # on the NAS; remove the line to do without it (services then rely on their URLs only).
       - /var/run/docker.sock:/var/run/docker.sock

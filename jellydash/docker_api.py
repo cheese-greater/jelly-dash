@@ -50,6 +50,11 @@ class DockerClient:
         except ValueError:
             return status, None
 
+    def containers(self):
+        """Return the running containers (id, names, labels); empty when the daemon refuses."""
+        status, containers = self._json('GET', '/containers/json')
+        return containers if status == 200 and isinstance(containers, list) else []
+
     def resolve(self, name):
         """Turn a container name or a glob such as 'ix-tailscale-*' into an existing container name."""
         if not any(character in name for character in '*?['):

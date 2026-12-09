@@ -78,22 +78,36 @@ body {
 }
 .install-button:hover { background: rgba(189, 147, 249, 0.15); }
 
-/* grid of boxes */
+/* Three columns of boxes, each column stacking on its own so a tall box never leaves a hole beside it. */
+.topbar, .grid, .footer { max-width: 1760px; margin-left: auto; margin-right: auto; }
 .grid {
 	display: grid;
-	grid-template-columns: repeat(12, minmax(0, 1fr));
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr);
 	gap: 18px 14px;
+	align-items: start;
 }
-.span-3 { grid-column: span 3; }
-.span-4 { grid-column: span 4; }
-.span-5 { grid-column: span 5; }
-.span-6 { grid-column: span 6; }
+.column { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 
-@media (max-width: 1150px) {
-	.span-3, .span-4, .span-5 { grid-column: span 6; }
+/* Two columns: system beside storage, the status boxes in pairs underneath. */
+@media (max-width: 1279px) {
+	.grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+	.column-status { grid-column: 1 / -1; display: grid; grid-template-columns: inherit; gap: 18px 14px; align-items: start; }
 }
+/* One column: the boxes leave their columns and line up most important first. */
 @media (max-width: 760px) {
-	.span-3, .span-4, .span-5, .span-6 { grid-column: span 12; }
+	.grid { grid-template-columns: minmax(0, 1fr); }
+	.column { display: contents; }
+	#box-cpu { order: 1; }
+	#box-mem { order: 2; }
+	#box-nas { order: 3; }
+	#box-alerts { order: 4; }
+	#box-zfs { order: 5; }
+	#box-disks { order: 6; }
+	#box-power { order: 7; }
+	#box-net { order: 8; }
+	#box-tailscale { order: 9; }
+	#box-services { order: 10; }
+	#box-proc { order: 11; }
 	body { font-size: 12px; padding-left: 12px; padding-right: 12px; }
 	.topbar { gap: 8px 10px; padding-bottom: 18px; }
 	.hostline { order: 3; flex-basis: 100%; min-width: 0; }
@@ -128,6 +142,10 @@ body {
 	position: absolute;
 	top: -10px;
 	right: 10px;
+	max-width: calc(100% - 9em);
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
 	padding: 0 4px;
 	background: var(--bg);
 	line-height: 18px;
@@ -305,15 +323,26 @@ body {
 .row .member .disk { color: var(--fg); font-weight: 600; min-width: 4.5em; }
 .row .member .right { color: var(--fg); }
 .row .member .facts { display: flex; flex-wrap: wrap; }
-.row .member .fact + .fact::before { content: '·'; margin: 0 0.6em; color: var(--comment); }
+.row .fact + .fact::before { content: '·'; margin: 0 0.6em; color: var(--comment); }
 .row .datasets { grid-column: 2; display: flex; flex-direction: column; gap: 2px; margin-top: 5px; padding-top: 4px; border-top: 1px dashed var(--current); font-size: 12px; }
 .row .dataset { display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
 .row .dataset .path { width: 30%; flex: none; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .dataset .value { width: 76px; flex: none; text-align: right; color: var(--fg); }
 .row .dataset .extra { width: 170px; flex: none; color: var(--comment); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row .datasets .more { color: var(--comment); }
-.arc .meter .label { width: 72px; }
-.arc .meter .value { width: 76px; }
+.arc .meter .label { width: 92px; white-space: nowrap; }
+.arc .meter .value { width: auto; min-width: 76px; white-space: nowrap; }
+#cpu-gpu .meter .label { width: 36px; }
+#cpu-gpu .meter .value { width: auto; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Rows that carry live values stay exactly one line, clipped instead of wrapped: a rate that gains
+   a digit must not push everything below it down a line. Rows marked .wrap hold text that does not change. */
+.row .main:not(.wrap) { flex-wrap: nowrap; white-space: nowrap; overflow: hidden; }
+.row .main:not(.wrap) > * { flex: none; }
+.row .main:not(.wrap) > .name, .row .main:not(.wrap) > .meta { flex: 0 1 auto; min-width: 3ch; overflow: hidden; text-overflow: ellipsis; }
+.row .sub.live { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .member { flex-wrap: nowrap; white-space: nowrap; overflow: hidden; }
+.row .member > * { flex: none; }
+.row .member .facts { flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; overflow: hidden; }
 .list-head { color: var(--comment); font-size: 12px; margin-top: 2px; }
 
 .viewer { padding: 6px 8px; border-radius: 5px; background: rgba(189, 147, 249, 0.1); font-size: 12px; }
@@ -450,15 +479,19 @@ body {
 	.terminal { margin: 8px; font-size: 12px; }
 }
 
-/* phone layout: drop secondary detail instead of letting rows wrap into three lines */
+/* Phone layout. Every box is stacked in one column, so a row that grows or shrinks moves the whole
+   page under the reader's thumb. Rows that carry live values therefore stay exactly one line
+   (clipped, never wrapped), and secondary detail is dropped. */
 @media (max-width: 760px) {
 	.wide-only { display: none !important; }
-	.row .dataset .extra { display: none; }
-	.row .dataset .path { width: 45%; }
+	.row .datasets, #mem-kv { display: none; }
+	.viewer { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.source-line { font-size: 13px; }
 	.graph-label { gap: 8px; }
 	.proc-table th:nth-child(3), .proc-table td:nth-child(3),
 	.proc-table th:nth-child(4), .proc-table td:nth-child(4),
 	.proc-table .bar-col { display: none; }
 	.proc-table td.name { max-width: 130px; }
+	/* A long process name must not summon a scrollbar that makes the box taller. */
+	.table-wrap { overflow-x: hidden; }
 }

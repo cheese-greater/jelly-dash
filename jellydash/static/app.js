@@ -102,7 +102,7 @@ function labeledBarHtml(percent, leftText, rightText, variant = '') {
 
 function kvHtml(rows) {
 	return rows.filter((row) => row).map(([key, value, extraClass]) =>
-		`<span class="k">${esc(key)}</span><span class="v ${extraClass || ''}">${value}</span>`
+		`<span class="k ${extraClass || ''}">${esc(key)}</span><span class="v ${extraClass || ''}">${value}</span>`
 	).join('');
 }
 
@@ -309,10 +309,31 @@ function renderCpu(data) {
 	).join('');
 	const freq = cpu.freq_mhz ? `${cpu.freq_mhz} MHz${cpu.freq_max_mhz ? ` <span class="c-comment">/ ${cpu.freq_max_mhz}</span>` : ''}` : '--';
 	byId('cpu-kv').innerHTML = kvHtml([
-		['freq', freq],
+		['freq', freq, 'wide-only'],
 		['temp', temp !== null && temp !== undefined ? `<span class="${levelClass(temp, 65, 80)}">${temp.toFixed(1)} °C</span>` : '--'],
 		cpu.fan_rpm !== null && cpu.fan_rpm !== undefined ? ['fan', `${Math.round(cpu.fan_rpm)} rpm`] : null
 	]);
+}
+
+/* Engine names as the drivers report them, in the words the dashboard uses. */
+const GPU_ENGINE_LABELS = { render: 'render', video: 'video', 'video-enhance': 'enhance', copy: 'copy', compute: 'compute' };
+
+function gpuEngineText(engines) {
+	return Object.entries(engines || {}).filter(([, percent]) => percent >= 0.5)
+		.sort((first, second) => second[1] - first[1])
+		.map(([engine, percent]) => `${GPU_ENGINE_LABELS[engine] || engine} ${fmtPct(percent)}`).join(' · ');
+}
+
+/* The integrated GPU sits at the bottom of the cpu box: busiest engine, each engine, and who is using it. */
+function renderGpu(data) {
+	const gpu = data.gpu || {};
+	const container = byId('cpu-gpu');
+	container.hidden = !gpu.available;
+	if (!gpu.available) return;
+	const users = (gpu.clients || []).map((client) => `${esc(client.name)} ${fmtPct(client.percent)}`).join(' · ');
+	const detail = [gpuEngineText(gpu.engines), gpu.freq_mhz ? `${gpu.freq_mhz} MHz` : null].filter(Boolean).join(' · ') || 'idle';
+	container.innerHTML = `<div class="arc-head"><span class="c-comment">gpu</span><span class="right">${esc(detail)}</span></div>
+		<div class="meters"><div class="meter" title="share of time the busiest engine was working (${esc(gpu.driver)})"><span class="label">busy</span>${barHtml(gpu.busy_percent, 'cyan')}<span class="value">${users || '<span class="c-comment">no client active</span>'}</span><span class="pct ${levelClass(gpu.busy_percent, 70, 90)}">${fmtPct(gpu.busy_percent)}</span></div></div>`;
 }
 
 function meterHtml(label, value, total, variant) {
@@ -370,13 +391,13 @@ function renderPower(data) {
 		const has = (value) => value !== null && value !== undefined;
 		const rows = [
 			has(ups.time_to_empty_s) ? ['runtime', `<span class="${ups.on_battery ? 'c-orange' : ''}">${fmtDuration(ups.time_to_empty_s)}</span>${ups.runtime_low_s ? ` <span class="c-comment">(shutdown below ${fmtDuration(ups.runtime_low_s)})</span>` : ''}`] : null,
-			ups.time_to_full_s ? ['to full', fmtDuration(ups.time_to_full_s)] : null,
+			ups.time_to_full_s ? ['to full', fmtDuration(ups.time_to_full_s), 'wide-only'] : null,
 			has(ups.power) ? ['draw', `${fmtNumber(ups.power, 0, ' W')}${ups.nominal_power_w ? ` <span class="c-comment">of ${fmtNumber(ups.nominal_power_w, 0, ' W')}</span>` : ''}`] : null,
-			has(ups.input_voltage) ? ['mains in', `<span class="${ups.on_battery ? 'c-red' : 'c-green'}">${fmtNumber(ups.input_voltage, 1, ' V')}</span>${ups.transfer_low && ups.transfer_high ? ` <span class="c-comment">(ok ${ups.transfer_low}-${ups.transfer_high} V)</span>` : ''}`] : null,
-			has(ups.output_voltage) ? ['output', fmtNumber(ups.output_voltage, 1, ' V')] : null,
-			has(ups.voltage) ? ['battery', `${fmtNumber(ups.voltage, 2, ' V')}${ups.voltage_nominal ? ` <span class="c-comment">/ ${fmtNumber(ups.voltage_nominal, 0, ' V')} nominal</span>` : ''}${has(ups.current) ? ` · ${ups.current >= 0 ? '+' : ''}${fmtNumber(ups.current, 2, ' A')}` : ''}`] : null,
-			ups.test_result ? ['self-test', esc(ups.test_result)] : null,
-			ups.beeper ? ['beeper', esc(ups.beeper)] : null
+			has(ups.input_voltage) ? ['mains in', `<span class="${ups.on_battery ? 'c-red' : 'c-green'}">${fmtNumber(ups.input_voltage, 1, ' V')}</span>${ups.transfer_low && ups.transfer_high ? ` <span class="c-comment">(ok ${ups.transfer_low}-${ups.transfer_high} V)</span>` : ''}`, 'wide-only'] : null,
+			has(ups.output_voltage) ? ['output', fmtNumber(ups.output_voltage, 1, ' V'), 'wide-only'] : null,
+			has(ups.voltage) ? ['battery', `${fmtNumber(ups.voltage, 2, ' V')}${ups.voltage_nominal ? ` <span class="c-comment">/ ${fmtNumber(ups.voltage_nominal, 0, ' V')} nominal</span>` : ''}${has(ups.current) ? ` · ${ups.current >= 0 ? '+' : ''}${fmtNumber(ups.current, 2, ' A')}` : ''}`, 'wide-only'] : null,
+			ups.test_result ? ['self-test', esc(ups.test_result), 'wide-only'] : null,
+			ups.beeper ? ['beeper', esc(ups.beeper), 'wide-only'] : null
 		];
 		const warnings = (ups.warnings || []).map((warning) => tag(warning, 'bad')).join(' ');
 		byId('power-battery').innerHTML = `
@@ -428,9 +449,9 @@ function renderNetwork(data) {
 	byId('net-list').innerHTML = interfaces.filter((entry) => entry.name !== primary.name).map((entry) => `
 		<div class="row">
 			<span>${statusDot(entry.up ? 'ok' : 'dim')}</span>
-			<div class="main"><span class="name">${esc(entry.name)}</span>${kindTag(entry.kind)}
+			<div class="main"><span class="name">${esc(entry.name)}</span><span class="wide-only">${kindTag(entry.kind)}</span>
 				<span class="right"><span class="c-cyan">▼ ${fmtRate(entry.rx_rate)}</span> <span class="c-pink">▲ ${fmtRate(entry.tx_rate)}</span></span></div>
-			<div class="sub">${esc(ipv4Only(entry.ips).join('  ') || (entry.up ? 'no address' : 'down'))}${entry.kind === 'wifi' && entry.wifi && entry.wifi.signal_dbm !== null ? ` · ${entry.wifi.signal_dbm} dBm` : ''}</div>
+			<div class="sub live">${esc(ipv4Only(entry.ips).join('  ') || (entry.up ? 'no address' : 'down'))}${entry.kind === 'wifi' && entry.wifi && entry.wifi.signal_dbm !== null ? ` · ${entry.wifi.signal_dbm} dBm` : ''}</div>
 		</div>`).join('');
 }
 
@@ -534,17 +555,17 @@ function renderTailscale(data) {
 	byId('ts-kv').innerHTML = kvHtml([
 		['node', `<b>${esc(tailscale.dns_name || tailscale.hostname || '--')}</b>`],
 		['ips', esc(ipv4Only(tailscale.ips).join('  '))],
-		tailscale.tailnet ? ['tailnet', esc(tailscale.tailnet)] : null,
-		['version', esc(tailscale.version || '--')]
+		tailscale.tailnet ? ['tailnet', esc(tailscale.tailnet), 'wide-only'] : null,
+		['version', esc(tailscale.version || '--'), 'wide-only']
 	]);
 	byId('ts-health').innerHTML = (tailscale.health || []).map((message) => `<div class="health">${esc(message)}</div>`).join('');
 	byId('ts-viewer').innerHTML = renderViewer(viewer);
 	byId('ts-peers').innerHTML = (tailscale.peers || []).map((peer) => {
-		const path = peer.online ? (peer.direct ? `<span class="c-green">direct</span> ${esc(isIpv4(peer.cur_addr) ? peer.cur_addr : '')}` : `<span class="c-yellow">relay</span> ${esc(peer.relay || '')}`) : `<span class="c-comment">last seen ${fmtAgo(peer.last_seen)}</span>`;
+		const path = peer.online ? (peer.direct ? `<span class="c-green">direct</span><span class="wide-only"> ${esc(isIpv4(peer.cur_addr) ? peer.cur_addr : '')}</span>` : `<span class="c-yellow">relay</span> ${esc(peer.relay || '')}`) : `<span class="c-comment">last seen ${fmtAgo(peer.last_seen)}</span>`;
 		return `<div class="row">
 			<span>${statusDot(peer.online ? 'ok' : 'dim')}</span>
-			<div class="main"><span class="name">${esc(peer.hostname)}</span><span class="meta">${esc(peer.os || '')}</span>${peer.exit_node ? tag('exit node', 'warn') : ''}${peer.exit_node_option && !peer.exit_node ? tag('exit', 'dim') : ''}<span class="right">${path}</span></div>
-			<div class="sub">${esc(ipv4Only(peer.ips)[0] || '')}${peer.online && (peer.rx_bytes || peer.tx_bytes) ? ` · ▼ ${fmtBytes(peer.rx_bytes)} ▲ ${fmtBytes(peer.tx_bytes)}` : ''}</div>
+			<div class="main"><span class="name">${esc(peer.hostname)}</span><span class="meta wide-only">${esc(peer.os || '')}</span>${peer.exit_node ? tag('exit node', 'warn') : ''}${peer.exit_node_option && !peer.exit_node ? tag('exit', 'dim') : ''}<span class="right">${path}</span></div>
+			<div class="sub wide-only">${esc(ipv4Only(peer.ips)[0] || '')}${peer.online && (peer.rx_bytes || peer.tx_bytes) ? ` · ▼ ${fmtBytes(peer.rx_bytes)} ▲ ${fmtBytes(peer.tx_bytes)}` : ''}</div>
 		</div>`;
 	}).join('');
 }
@@ -577,7 +598,7 @@ function renderServices(data) {
 		return `<div class="row">
 			<span>${statusDot(variant)}</span>
 			<div class="main"><span class="name">${esc(service.name)}</span>${tag(service.status, variant)}${service.version ? `<span class="meta">v${esc(service.version)}</span>` : ''}<span class="right meta wide-only">${esc(service.runner || '')}</span></div>
-			<div class="sub">${esc(facts)}${service.detail ? `${facts ? ' · ' : ''}<b>${esc(service.detail)}</b>` : ''}</div>
+			<div class="sub live">${esc(facts)}${service.detail ? `${facts ? ' · ' : ''}<b>${esc(service.detail)}</b>` : ''}</div>
 		</div>`;
 	}).join('');
 }
@@ -655,10 +676,10 @@ function renderZfs(data) {
 		const hasUsage = pool.percent !== null && pool.percent !== undefined;
 		return `<div class="row">
 			<span>${statusDot(variant)}</span>
-			<div class="main"><span class="name">${esc(pool.name)}</span>${pool.layout ? `<span class="meta">${esc(pool.layout)}</span>` : ''}${pool.boot ? tag('boot', 'dim') : ''}${tag(pool.status || 'UNKNOWN', pool.healthy ? 'ok' : 'bad')}
-				<span class="right">${ioRates(sumRate(names, 'read_rate'), sumRate(names, 'write_rate'))}</span></div>
+			<div class="main"><span class="name">${esc(pool.name)}</span>${pool.layout ? `<span class="meta wide-only">${esc(pool.layout)}</span>` : ''}${pool.boot ? tag('boot', 'dim') : ''}${tag(pool.status || 'UNKNOWN', pool.healthy ? 'ok' : 'bad')}
+				<span class="right wide-only">${ioRates(sumRate(names, 'read_rate'), sumRate(names, 'write_rate'))}</span></div>
 			${hasUsage ? `<div class="usage">${labeledBarHtml(pool.percent, `${fmtBytes(pool.used)} used`, `${fmtBytes(pool.free)} free`)}<span class="pct ${levelClass(pool.percent, 75, 90)}">${fmtPct(pool.percent)}</span></div>` : ''}
-			<div class="sub">${notes}</div>
+			<div class="sub live">${notes}</div>
 			${members}
 			${datasetBlock}
 		</div>`;
@@ -670,21 +691,16 @@ function renderZfs(data) {
 	const container = byId('zfs-arc');
 	container.hidden = !arc.available;
 	if (!arc.available) return;
+	/* The ARC is ZFS's read cache: RAM holding recently and often read data so the disks are not
+	   asked again. Two numbers matter: how much RAM it holds, and how many reads it answers. */
 	const has = (value) => value !== null && value !== undefined;
-	const summary = `${fmtBytes(arc.size)}${arc.max ? ` of ${fmtBytes(arc.max)} max` : ''}`;
-	const hitMeter = (label, percent, title) => has(percent)
-		? `<div class="meter" title="${title}"><span class="label">${label}</span>${barHtml(percent, 'reverse')}<span class="value ${levelClass(100 - percent, 15, 40)}">${fmtPct(percent, 1)}</span></div>` : '';
-	const sizeMeter = (label, value, variant) => has(value)
-		? `<div class="meter"><span class="label">${label}</span>${barHtml(arc.max ? (value / arc.max) * 100 : 0, variant)}<span class="value">${fmtBytes(value)}</span></div>` : '';
-	container.innerHTML = `<div class="arc-head"><span class="c-comment">arc</span><span class="right">${esc(summary)}</span></div>
+	const hitText = (percent) => `<span class="${levelClass(100 - percent, 15, 40)}">${fmtPct(percent, 1)}</span>`;
+	const sinceBoot = has(arc.hit_percent_since_boot) ? `<span class="wide-only"> · ${hitText(arc.hit_percent_since_boot)} since boot</span>` : '';
+	container.innerHTML = `<div class="arc-head" title="ZFS keeps recently read data in spare RAM (the ARC) and gives it back when apps need the memory"><span class="c-comment">read cache in RAM</span></div>
 		<div class="meters">
-			${sizeMeter('size', arc.size, 'pink')}
-			${sizeMeter('target', arc.target, 'purple')}
-			${sizeMeter('mfu', arc.mfu_size, 'cyan')}
-			${sizeMeter('mru', arc.mru_size, 'cyan')}
-			${hitMeter('hits now', arc.hit_percent, 'share of reads served from the cache since the last sample')}
-			${hitMeter('hits boot', arc.hit_percent_since_boot, 'share of reads served from the cache since boot')}
-			${arc.l2_size ? `<div class="meter"><span class="label">l2arc</span>${barHtml(0)}<span class="value">${fmtBytes(arc.l2_size)}</span></div>` : ''}
+			<div class="meter" title="RAM the cache holds now, against the most it may take"><span class="label">holding</span>${barHtml(arc.max ? (arc.size / arc.max) * 100 : 0, 'pink')}<span class="value">${fmtBytes(arc.size)}${arc.max ? `<span class="c-comment wide-only"> of ${fmtBytes(arc.max)}</span>` : ''}</span></div>
+			${has(arc.hit_percent) ? `<div class="meter" title="share of reads answered from RAM without touching a disk; higher is better"><span class="label">reads served</span>${barHtml(arc.hit_percent, 'reverse')}<span class="value">${hitText(arc.hit_percent)}${sinceBoot}</span></div>` : ''}
+			${arc.l2_size ? `<div class="meter" title="second-level cache on an SSD"><span class="label">on ssd</span>${barHtml(0)}<span class="value">${fmtBytes(arc.l2_size)}</span></div>` : ''}
 		</div>`;
 }
 
@@ -715,37 +731,88 @@ function renderDisks(data) {
 			smartHtml = `<span class="c-comment" title="${esc(smart.detail)}">smart: ${esc(smart.detail)}</span>`;
 		}
 		const temp = device.temp_c ?? (smart && smart.temp_c);
-		const facts = [
-			device.transport ? `${esc(device.transport)}${device.rotational ? ' hdd' : (device.transport === 'nvme' ? '' : ' ssd')}` : null,
-			device.size ? fmtBytes(device.size, 0) : null,
-			temp !== null && temp !== undefined ? `<span class="${levelClass(temp, 55, 70)}">${Number(temp).toFixed(0)} °C</span>` : null,
-			device.utilization !== null && device.utilization !== undefined ? `busy ${fmtPct(device.utilization)}` : null,
-			smart && smart.power_on_hours ? `${Math.round(smart.power_on_hours / 24)} d on` : null,
-			smart && smart.percentage_used !== undefined && smart.percentage_used !== null ? `${smart.percentage_used}% worn` : null
-		].filter(Boolean).join(' · ');
-		return [facts, smartHtml].filter(Boolean).join(' · ');
+		const fact = (html, extraClass = '') => `<span class="fact ${extraClass}">${html}</span>`;
+		/* The always-shown facts come first, so the ones a phone hides never leave a stray separator. */
+		return [
+			temp !== null && temp !== undefined ? fact(`<span class="${levelClass(temp, 55, 70)}">${Number(temp).toFixed(0)} °C</span>`) : null,
+			device.utilization !== null && device.utilization !== undefined ? fact(`busy ${fmtPct(device.utilization)}`) : null,
+			smartHtml ? fact(smartHtml) : null,
+			device.transport ? fact(`${esc(device.transport)}${device.rotational ? ' hdd' : (device.transport === 'nvme' ? '' : ' ssd')}`, 'wide-only') : null,
+			device.size ? fact(fmtBytes(device.size, 0), 'wide-only') : null,
+			smart && smart.power_on_hours ? fact(`${Math.round(smart.power_on_hours / 24)} d on`, 'wide-only') : null,
+			smart && smart.percentage_used !== undefined && smart.percentage_used !== null ? fact(`${smart.percentage_used}% worn`, 'wide-only') : null
+		].filter(Boolean).join('');
 	};
 
 	const driveRows = Object.values(devices).sort((first, second) => first.name.localeCompare(second.name, undefined, { numeric: true })).map((device) => {
 		const smart = device.smart;
 		const variant = smart && smart.available ? (smart.passed === false ? 'bad' : (smart.warnings && smart.warnings.length ? 'warn' : 'ok')) : 'dim';
-		const home = poolOf[device.name] ? tag(poolOf[device.name], 'info')
+		const homeTag = poolOf[device.name] ? tag(poolOf[device.name], 'info')
 			: (mountOf[device.name] ? tag(mountOf[device.name], 'dim') : tag('not in a pool', 'dim'));
+		const home = `<span class="wide-only">${homeTag}</span>`;
 		return `<div class="row">
 			<span>${statusDot(variant)}</span>
 			<div class="main"><span class="name">${esc(device.name)}</span>${home}
 				<span class="right">${ioRates(device.read_rate, device.write_rate)}</span></div>
-			<div class="sub">${deviceFacts(device)}</div>
+			<div class="sub live">${deviceFacts(device)}</div>
 		</div>`;
 	});
 	byId('disks-list').innerHTML = driveRows.join('') || '<div class="c-comment">no drives found</div>';
 }
 
+/* Critical temperature excursions of the last few days, each with what the NAS was doing when it began. */
+function renderAlerts(data) {
+	const alerts = data.alerts || {};
+	byId('box-alerts').hidden = !alerts.enabled;
+	if (!alerts.enabled) return;
+	const items = alerts.items || [];
+	const thresholds = alerts.thresholds || {};
+	const active = items.filter((alert) => alert.ended_at === null);
+	const limits = `cpu ${thresholds.cpu} · hdd ${thresholds.hdd} · ssd ${thresholds.ssd} · nvme ${thresholds.nvme} °C`;
+	byId('alerts-right').innerHTML = (active.length ? `<span class="c-red">${active.length} critical now</span> · ` : '') +
+		`<span class="c-comment">${items.length} in ${fmtNumber(alerts.retention_days, 0)} d<span class="wide-only" title="critical temperatures"> · ${esc(limits)}</span></span>`;
+	byId('alerts-error').hidden = !alerts.error;
+	byId('alerts-error').textContent = alerts.error || '';
+	const degrees = (value) => `${Number(value).toFixed(1)} °C`;
+	byId('alerts-list').innerHTML = items.map((alert) => {
+		const ongoing = alert.ended_at === null;
+		const context = alert.context || {};
+		const duration = fmtDuration((ongoing ? serverNow() : alert.ended_at) - alert.started_at);
+		const started = new Date(alert.started_at * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+		const facts = [
+			context.cpu_percent !== null && context.cpu_percent !== undefined ? `cpu ${fmtPct(context.cpu_percent)}` : null,
+			context.cpu_temp_c !== null && context.cpu_temp_c !== undefined && alert.sensor !== 'cpu' ? `cpu ${degrees(context.cpu_temp_c)}` : null,
+			context.load !== null && context.load !== undefined ? `load ${fmtNumber(context.load)}` : null,
+			context.fan_rpm ? `fan ${Math.round(context.fan_rpm)} rpm` : null,
+			context.mem_percent !== null && context.mem_percent !== undefined ? `mem ${fmtPct(context.mem_percent)}` : null,
+			context.gpu ? `gpu ${fmtPct(context.gpu.busy_percent)}${context.gpu.clients && context.gpu.clients.length ? ` (${esc(context.gpu.clients.map((client) => client.name).join(', '))})` : ''}` : null
+		].filter(Boolean).join(' · ');
+		const consumers = (context.consumers || []).map((consumer) =>
+			`${consumer.kind === 'app' ? tag('app', 'info') : ''}<b>${esc(consumer.name)}</b> ${fmtPct(consumer.cpu, 1)} <span class="c-comment">(${fmtBytes(consumer.mem)})</span>`
+		).join(' · ') || `nothing at or above ${fmtPct(alerts.busy_cpu_percent)} cpu`;
+		const disks = (context.disks || []).map((disk) =>
+			`<b>${esc(disk.name)}</b> ${ioRates(disk.read_rate, disk.write_rate)}${disk.temp_c !== null && disk.temp_c !== undefined ? ` ${Number(disk.temp_c).toFixed(0)} °C` : ''}`
+		).join(' · ') || 'no disk busy';
+		return `<div class="row">
+			<span>${statusDot(ongoing ? 'bad' : 'dim')}</span>
+			<div class="main wrap">${tag(ongoing ? 'critical now' : 'cleared', ongoing ? 'bad' : 'dim')}<span class="name">${esc(alert.label)}</span>
+				<span class="c-red" title="critical at ${Number(alert.critical_c).toFixed(0)} °C">peak ${degrees(alert.peak_c)}</span><span class="meta wide-only">limit ${Number(alert.critical_c).toFixed(0)} °C</span>
+				${alert.excursions > 1 ? tag(`${alert.excursions} excursions`, 'warn') : ''}
+				<span class="right meta">${esc(started)} · ${ongoing ? 'for' : 'lasted'} ${duration}</span></div>
+			<div class="sub wide-only">at onset: ${facts}</div>
+			<div class="sub">using cpu: ${consumers}</div>
+			<div class="sub">disk io: ${disks}</div>
+		</div>`;
+	}).join('') || `<div class="c-comment">no critical temperatures in the last ${fmtNumber(alerts.retention_days, 0)} days</div>`;
+}
+
+const PHONE_PROCESS_ROWS = 8;
+
 function renderProcesses(data) {
 	const processes = data.processes || {};
 	byId('proc-right').textContent = `${processes.count ?? '--'} total · top ${(processes.top || []).length} by cpu`;
-	byId('proc-table').querySelector('tbody').innerHTML = (processes.top || []).map((process) => `
-		<tr>
+	byId('proc-table').querySelector('tbody').innerHTML = (processes.top || []).map((process, index) => `
+		<tr${index >= PHONE_PROCESS_ROWS ? ' class="wide-only"' : ''}>
 			<td class="num c-comment">${process.pid}</td>
 			<td class="name">${esc(process.name)}</td>
 			<td class="user">${esc(process.user)}</td>
@@ -1146,9 +1213,11 @@ function setupActions() {
 function render(data) {
 	renderHeader(data);
 	renderCpu(data);
+	renderGpu(data);
 	renderMem(data);
 	renderPower(data);
 	renderNas(data);
+	renderAlerts(data);
 	renderNetwork(data);
 	renderRouter(data);
 	renderTailscale(data);
