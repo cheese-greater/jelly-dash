@@ -204,7 +204,10 @@ class PowerCollector:
             source = 'external'
         else:
             source = 'unknown'
-        return {'source': source, 'throttled': throttled, 'psu': psu, 'ups': ups, 'hwmon': scan_hwmon()}
+        # Nothing to show on a machine with no UPS configured and none of the Pi's power readouts.
+        present = bool(ups.get('source') or throttled.get('source') or psu['properties'] or psu['rails'])
+        return {'present': present, 'source': source, 'throttled': throttled, 'psu': psu, 'ups': ups,
+                'hwmon': scan_hwmon()}
 
     def throttled_state(self):
         code, output, _ = run(['vcgencmd', 'get_throttled'], timeout=3)

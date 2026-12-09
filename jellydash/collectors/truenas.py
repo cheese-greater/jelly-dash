@@ -1,0 +1,266 @@
+"""TrueNAS: ZFS pools, alerts and version over the JSON-RPC 2.0 WebSocket API (/api/current).
+
+The REST API is deprecated and goes away in TrueNAS 27, so only the WebSocket API is used.
+TrueNAS revokes an API key the moment it is sent over a connection without TLS, so this
+module refuses any URL that is not wss://.
+"""
+
+import html
+import json
+import os
+import re
+import threading
+import time
+from datetime import datetime
+from urllib.parse import urlsplit
+
+from ..websocket import WebSocket
+
+RETRY_AFTER_FAILURE_SECONDS = 30
+RETRY_AFTER_REJECTED_KEY_SECONDS = 300
+SYSTEM_INFO_REFRESH_SECONDS = 600
+TEMPERATURE_REFRESH_SECONDS = 300
+ALERT_LEVEL_ORDER = ['EMERGENCY', 'ALERT', 'CRITICAL', 'ERROR', 'WARNING', 'NOTICE', 'INFO']
+
+
+class RpcError(Exception):
+    """The server answered, but with a JSON-RPC error (unknown method, missing role, bad params)."""
+
+
+class TrueNASClient:
+    """One persistent, authenticated JSON-RPC connection, reopened on demand."""
+
+    def __init__(self, url, api_key, verify_tls=False, timeout=10.0):
+        self.url = url
+        self.api_key = api_key
+        self.verify_tls = verify_tls
+        self.timeout = timeout
+        self._connection = None
+        self._next_id = 0
+        self._retry_at = 0.0
+        self._last_error = None
+        self._lock = threading.Lock()
+
+    def close(self):
+        if self._connection is not None:
+            self._connection.close()
+            self._connection = None
+
+    def _fail(self, message, delay=RETRY_AFTER_FAILURE_SECONDS):
+        self.close()
+        self._last_error = message
+        self._retry_at = time.monotonic() + delay
+        raise OSError(message)
+
+    def _exchange(self, method, params):
+        self._next_id += 1
+        request_id = self._next_id
+        self._connection.send_text(json.dumps({'jsonrpc': '2.0', 'id': request_id, 'method': method,
+                                               'params': params}))
+        while True:
+            message = json.loads(self._connection.recv_text())
+            if not isinstance(message, dict) or message.get('id') != request_id:
+                continue
+            if message.get('error'):
+                error = message['error']
+                reason = ((error.get('data') or {}).get('reason') if isinstance(error.get('data'), dict) else None)
+                raise RpcError(f"{method}: {reason or error.get('message') or 'error'}")
+            return message.get('result')
+
+    def _connect(self):
+        if urlsplit(self.url).scheme != 'wss':
+            self._fail('truenas.url must start with wss:// (TrueNAS revokes an API key sent without TLS)',
+                       RETRY_AFTER_REJECTED_KEY_SECONDS)
+        try:
+            self._connection = WebSocket(self.url, timeout=self.timeout, verify_tls=self.verify_tls)
+            accepted = self._exchange('auth.login_with_api_key', [self.api_key])
+        except RpcError as error:
+            self._fail(f'login failed: {error}', RETRY_AFTER_REJECTED_KEY_SECONDS)
+        except (OSError, ValueError) as error:
+            self._fail(f'{self.url}: {getattr(error, "strerror", None) or error}')
+        if not accepted:
+            self._fail('API key rejected (wrong, expired or revoked): create a new one in the TrueNAS UI',
+                       RETRY_AFTER_REJECTED_KEY_SECONDS)
+
+    def call(self, method, *params):
+        """Call a method and return its result. Raises OSError when the server cannot be reached
+        or the login fails, RpcError when the method itself is refused."""
+        with self._lock:
+            if self._connection is None:
+                if time.monotonic() < self._retry_at:
+                    raise OSError(self._last_error or 'waiting before reconnecting')
+                self._connect()
+            try:
+                return self._exchange(method, list(params))
+            except (OSError, ValueError) as error:
+                self._fail(f'{self.url}: {getattr(error, "strerror", None) or error}')
+
+
+def _epoch_seconds(value):
+    """API datetimes arrive as {"$date": milliseconds}; tolerate ISO strings and plain numbers too."""
+    if isinstance(value, dict):
+        value = value.get('$date')
+        return value / 1000.0 if isinstance(value, (int, float)) else None
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    if isinstance(value, str) and value:
+        try:
+            return datetime.fromisoformat(value.replace('Z', '+00:00')).timestamp()
+        except ValueError:
+            return None
+    return None
+
+
+def _plain_text(markup):
+    text = re.sub(r'<br\s*/?>|</p>|</li>', ' ', markup or '', flags=re.IGNORECASE)
+    return re.sub(r'\s+', ' ', html.unescape(re.sub(r'<[^>]+>', '', text))).strip()
+
+
+def _leaf_disks(vdev, role):
+    """Flatten a vdev into its member disks, whatever the nesting (mirror, raidz, replacing, spare)."""
+    children = vdev.get('children') or []
+    if children:
+        disks = []
+        for child in children:
+            disks.extend(_leaf_disks(child, role))
+        return disks
+    stats = vdev.get('stats') or {}
+    return [{
+        'name': vdev.get('disk'),
+        'device': vdev.get('device') or vdev.get('name'),
+        'role': role,
+        'status': vdev.get('status'),
+        'read_errors': stats.get('read_errors') or 0,
+        'write_errors': stats.get('write_errors') or 0,
+        'checksum_errors': stats.get('checksum_errors') or 0
+    }]
+
+
+def _layout(data_vdevs):
+    kinds = [str(vdev.get('type') or '').lower() for vdev in data_vdevs]
+    kinds = ['stripe' if kind == 'disk' else kind for kind in kinds]
+    if not kinds:
+        return None
+    if len(set(kinds)) == 1:
+        return kinds[0] if len(kinds) == 1 or kinds[0] == 'stripe' else f'{len(kinds)}x {kinds[0]}'
+    return ' + '.join(kinds)
+
+
+def summarize_pool(pool, dataset=None, boot=False):
+    topology = pool.get('topology') or {}
+    disks = []
+    for role in ('data', 'special', 'dedup', 'log', 'cache', 'spare'):
+        for vdev in topology.get(role) or []:
+            disks.extend(_leaf_disks(vdev, role))
+    size, allocated, free = pool.get('size'), pool.get('allocated'), pool.get('free')
+    used, available = allocated, free
+    # The root dataset's used + available is the usable capacity the TrueNAS UI shows; the raw
+    # pool numbers ignore the space ZFS keeps in reserve.
+    if dataset:
+        dataset_used = (dataset.get('used') or {}).get('parsed')
+        dataset_available = (dataset.get('available') or {}).get('parsed')
+        if isinstance(dataset_used, int) and isinstance(dataset_available, int):
+            used, available = dataset_used, dataset_available
+    total = used + available if used is not None and available is not None else size
+    scan = pool.get('scan') or {}
+    return {
+        'name': pool.get('name'),
+        'boot': boot,
+        'status': pool.get('status'),
+        'healthy': bool(pool.get('healthy')),
+        'warning': bool(pool.get('warning')),
+        'status_detail': pool.get('status_detail'),
+        'layout': _layout(topology.get('data') or []),
+        'total': total,
+        'used': used,
+        'free': available,
+        'percent': round(100.0 * used / total, 1) if total and used is not None else None,
+        'disks': disks,
+        'errors': sum(disk['read_errors'] + disk['write_errors'] + disk['checksum_errors'] for disk in disks),
+        'scan': {
+            'function': scan.get('function'),
+            'state': scan.get('state'),
+            'percentage': scan.get('percentage'),
+            'errors': scan.get('errors'),
+            'started_at': _epoch_seconds(scan.get('start_time')),
+            'finished_at': _epoch_seconds(scan.get('end_time')),
+            'seconds_left': scan.get('total_secs_left')
+        } if scan.get('function') or scan.get('state') else None
+    }
+
+
+class TrueNASCollector:
+    def __init__(self, config):
+        self.enabled = bool(config.get('enabled'))
+        self.url = str(config.get('url') or '').strip()
+        self.api_key = (os.environ.get('JELLYDASH_TRUENAS_API_KEY') or str(config.get('api_key') or '')).strip()
+        self.show_boot_pool = bool(config.get('show_boot_pool', True))
+        self._client = TrueNASClient(self.url, self.api_key, verify_tls=bool(config.get('verify_tls')),
+                                     timeout=float(config.get('timeout', 10.0)))
+        self._info = None
+        self._info_checked = 0.0
+        self._temperatures = {}
+        self._temperatures_checked = 0.0
+
+    def _optional(self, problems, method, *params):
+        """Extras must not take the pool list down with them: note the refusal and carry on."""
+        try:
+            return self._client.call(method, *params)
+        except RpcError as error:
+            problems.append(str(error))
+            return None
+
+    def collect(self, disk_names=()):
+        if not self.enabled:
+            return {'enabled': False}
+        result = {'enabled': True, 'available': False, 'error': None, 'problems': [], 'url': self.url,
+                  'version': None, 'product': None, 'pools': [], 'alerts': [], 'temperatures': {}}
+        if not self.api_key:
+            result['error'] = 'no API key: set truenas.api_key in the config or JELLYDASH_TRUENAS_API_KEY'
+            return result
+        problems = result['problems']
+        try:
+            now = time.monotonic()
+            if self._info is None or now - self._info_checked > SYSTEM_INFO_REFRESH_SECONDS:
+                self._info = self._optional(problems, 'system.info') or self._info
+                self._info_checked = now
+            pools = self._client.call('pool.query')
+            names = [pool.get('name') for pool in pools]
+            datasets = self._optional(problems, 'pool.dataset.query', [['id', 'in', names]],
+                                      {'extra': {'retrieve_children': False, 'properties': ['used', 'available']}})
+            dataset_by_name = {dataset.get('id'): dataset for dataset in datasets or []}
+            result['pools'] = [summarize_pool(pool, dataset_by_name.get(pool.get('name'))) for pool in pools]
+            if self.show_boot_pool:
+                boot_pool = self._optional(problems, 'boot.get_state')
+                if boot_pool:
+                    result['pools'].append(summarize_pool(boot_pool, boot=True))
+            alerts = self._optional(problems, 'alert.list') or []
+            wanted = sorted({name for name in disk_names if name} |
+                            {disk['name'] for pool in result['pools'] for disk in pool['disks'] if disk['name']})
+            if wanted and now - self._temperatures_checked > TEMPERATURE_REFRESH_SECONDS:
+                temperatures = self._optional(problems, 'disk.temperatures', wanted)
+                if isinstance(temperatures, dict):
+                    self._temperatures = {name: value for name, value in temperatures.items()
+                                          if isinstance(value, (int, float)) and not isinstance(value, bool)}
+                    self._temperatures_checked = now
+        except (RpcError, OSError) as error:
+            result['error'] = str(error)
+            return result
+        info = self._info or {}
+        result['version'] = info.get('version')
+        result['product'] = info.get('system_product')
+        result['temperatures'] = dict(self._temperatures)
+        for alert in alerts:
+            if alert.get('dismissed'):
+                continue
+            result['alerts'].append({
+                'level': str(alert.get('level') or 'INFO').upper(),
+                'klass': alert.get('klass'),
+                'text': _plain_text(alert.get('formatted') or alert.get('text') or ''),
+                'at': _epoch_seconds(alert.get('last_occurrence')) or _epoch_seconds(alert.get('datetime'))
+            })
+        result['alerts'].sort(key=lambda alert: (ALERT_LEVEL_ORDER.index(alert['level'])
+                                                 if alert['level'] in ALERT_LEVEL_ORDER else len(ALERT_LEVEL_ORDER),
+                                                 -(alert['at'] or 0)))
+        result['available'] = True
+        return result

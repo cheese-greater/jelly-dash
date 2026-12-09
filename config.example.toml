@@ -64,11 +64,35 @@ sfp1 = "X-ONU-SFPP"
 [disks]
 exclude_fstypes = ["squashfs", "tmpfs", "devtmpfs", "overlay", "iso9660", "fuse.portal"]
 exclude_mounts = []
-smart = true              # needs smartmontools and the sudoers rule from deploy/
+smart = true              # needs smartmontools and the sudoers rule from deploy/; false hides SMART entirely
 smart_interval = 300      # seconds between SMART reads (never wakes a drive in standby)
+# How smartctl is started. In a privileged container that shares the host's PIDs, borrow the
+# host's own smartctl: ["nsenter", "-t", "1", "-m", "--", "smartctl"]
+smartctl_command = ["smartctl"]
 
 [processes]
 show_kernel_threads = false
+# Only for a container that shares the host's PID namespace: the host's passwd file, mounted
+# read-only, so the user column shows host names instead of bare uids.
+passwd_file = ""
+
+[docker]
+socket = "/var/run/docker.sock"     # used for `docker = ...` services and for [tailscale] container
+
+[tailscale]
+# Empty: run `tailscale status --json` on this machine. When tailscaled runs as a container
+# (a TrueNAS app), name it here and the status is read inside it. Globs work: "ix-tailscale-*".
+container = ""
+
+# TrueNAS: ZFS pools, alerts and version over the WebSocket JSON-RPC API. Off on the Pi.
+# deploy/truenas/config.toml is a ready-made config for a NAS.
+[truenas]
+enabled = false
+url = "wss://127.0.0.1/api/current"   # must be wss://, TrueNAS revokes a key used without TLS
+api_key = ""                          # or the JELLYDASH_TRUENAS_API_KEY environment variable
+verify_tls = false                    # the TrueNAS UI serves a self-signed certificate
+timeout = 10.0
+show_boot_pool = true
 
 # Actions: buttons in the top bar that run a command on the Pi and stream its output into a
 # dialog. The service runs as the `jellydash` user, so anything needing root goes through
@@ -82,8 +106,9 @@ description = "Update the system, Jellyfin, SearXNG and Tailscale"
 command = "sudo -n /usr/local/bin/update -r"
 confirm = true
 
-# Services: each entry may name a systemd unit, a docker container, a health URL and a
-# version URL (JSON, with a dotted key). Whatever exists is used; the rest is ignored.
+# Services: each entry may name a systemd unit, a docker container (a glob such as "ix-jellyfin-*"
+# works), a health URL and a version URL (JSON, with a dotted key). Whatever exists is used; the
+# rest is ignored.
 # Defining any [[services]] replaces the whole default list, so keep the ones you want.
 
 [[services]]

@@ -16,6 +16,9 @@ class SystemCollector:
     def __init__(self):
         self._previous_cpu = {}
         self._host_cache = None
+        # Set by the sampler once TrueNAS reports its version: inside a container /etc/os-release
+        # describes the image, not the host.
+        self.os_label = None
 
     def host(self):
         if self._host_cache is None:
@@ -37,8 +40,8 @@ class SystemCollector:
             }
         uptime_text = read_text('/proc/uptime', '0 0') or '0 0'
         uptime_seconds = float(uptime_text.split()[0])
-        return dict(self._host_cache, uptime_s=uptime_seconds, boot_time=time.time() - uptime_seconds,
-                    time=time.time())
+        return dict(self._host_cache, os=self.os_label or self._host_cache['os'], uptime_s=uptime_seconds,
+                    boot_time=time.time() - uptime_seconds, time=time.time())
 
     def cpu(self):
         lines = (read_text('/proc/stat', '') or '').splitlines()
@@ -115,6 +118,14 @@ class SystemCollector:
         return None
 
     @staticmethod
+    def zfs_arc_size():
+        for line in (read_text('/proc/spl/kstat/zfs/arcstats', '') or '').splitlines():
+            fields = line.split()
+            if len(fields) == 3 and fields[0] == 'size' and fields[2].isdigit():
+                return int(fields[2])
+        return None
+
+    @staticmethod
     def memory():
         info = {}
         for line in (read_text('/proc/meminfo', '') or '').splitlines():
@@ -124,7 +135,10 @@ class SystemCollector:
                 info[key] = int(parts[0]) * 1024
         total = info.get('MemTotal', 0)
         available = info.get('MemAvailable', info.get('MemFree', 0))
-        used = max(total - available, 0)
+        # The ZFS ARC is a cache that shrinks under pressure, but the kernel counts it as plain
+        # used memory, so without this a healthy NAS reads as nearly full.
+        arc = min(SystemCollector.zfs_arc_size() or 0, max(total - available, 0))
+        used = max(total - available - arc, 0)
         swap_total = info.get('SwapTotal', 0)
         swap_used = max(swap_total - info.get('SwapFree', 0), 0)
         return {
@@ -134,6 +148,7 @@ class SystemCollector:
             'free': info.get('MemFree', 0),
             'buffers': info.get('Buffers', 0),
             'cached': info.get('Cached', 0) + info.get('SReclaimable', 0),
+            'arc': arc or None,
             'percent': round(100.0 * used / total, 1) if total else 0.0,
             'swap_total': swap_total,
             'swap_used': swap_used,

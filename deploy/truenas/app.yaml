@@ -1,0 +1,27 @@
+# jellydash as a TrueNAS Custom App.
+# Apps > Discover Apps > (three-dot menu) > Install via YAML; name the app "jellydash" and paste this.
+# The code and config.toml live in the dataset mounted at /app (deploy/truenas/push.sh puts them there).
+services:
+  jellydash:
+    image: python:3.14-slim
+    restart: unless-stopped
+    # Host network: the real interfaces and their traffic, and the TrueNAS API and apps on 127.0.0.1.
+    network_mode: host
+    # Host PID namespace: the process list shows the whole NAS, not just this container.
+    pid: host
+    # SMART health and wear: lets the dashboard run the NAS's own smartctl (nsenter into the host).
+    # Remove this line and set smart = false in config.toml to run without it.
+    privileged: true
+    working_dir: /app
+    command: ["python", "-m", "jellydash"]
+    environment:
+      JELLYDASH_CONFIG: /app/config.toml
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - /mnt/fast/appdata/jellydash:/app:ro
+      # App status and `tailscale status` inside the Tailscale app. This socket is root-equivalent
+      # on the NAS; remove the line to do without it (services then rely on their URLs only).
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Host user names for the process list.
+      - /etc/passwd:/host/etc/passwd:ro

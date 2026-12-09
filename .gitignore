@@ -3,3 +3,4 @@ __pycache__/
 config.toml
 screenshots/
 deploy/target
+deploy/truenas/target

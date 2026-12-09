@@ -15,6 +15,8 @@ from .collectors.router import RouterCollector
 from .collectors.services import ServiceCollector
 from .collectors.system import SystemCollector
 from .collectors.tailscale import collect_tailscale
+from .collectors.truenas import TrueNASCollector
+from .docker_api import DockerClient
 
 
 class Sampler:
@@ -28,12 +30,16 @@ class Sampler:
         self.network = NetworkCollector(config['network'])
         self.disks = DiskCollector(config['disks'])
         self.processes = ProcessCollector(int(server_config.get('top_processes', 15)),
-                                          bool(config['processes'].get('show_kernel_threads')))
-        self.services = ServiceCollector(config['services'])
+                                          bool(config['processes'].get('show_kernel_threads')),
+                                          str(config['processes'].get('passwd_file') or ''))
+        self.docker = DockerClient(str(config['docker'].get('socket') or ''))
+        self.services = ServiceCollector(config['services'], self.docker)
         self.router = RouterCollector(config['router'])
+        self.truenas = TrueNASCollector(config['truenas'])
+        self.tailscale_container = str(config['tailscale'].get('container') or '')
         self._lock = threading.Lock()
         self._data = {'host': {}, 'cpu': {}, 'mem': {}, 'power': {}, 'network': {}, 'disks': {},
-                      'processes': {}, 'tailscale': {}, 'services': [], 'router': {}, 'errors': {},
+                      'processes': {}, 'tailscale': {}, 'services': [], 'router': {}, 'truenas': {}, 'errors': {},
                       'sampled_at': None}
         self._history = {
             'timestamps': deque(maxlen=history_points),
@@ -77,6 +83,9 @@ class Sampler:
             return function(*arguments), None
         except Exception as error:  # noqa: BLE001 - a broken collector must never kill the loop
             return None, f'{type(error).__name__}: {error}\n{traceback.format_exc(limit=2)}'
+
+    def _tailscale(self):
+        return collect_tailscale(self.tailscale_container, self.docker)
 
     def _fast_loop(self):
         while not self._stop.is_set():
@@ -134,15 +143,21 @@ class Sampler:
             started = time.monotonic()
             results = {}
             errors = {}
-            for name, function in (('tailscale', collect_tailscale), ('services', self.services.collect),
-                                   ('router', self.router.collect)):
+            with self._lock:
+                device_names = list(((self._data.get('disks') or {}).get('devices') or {}).keys())
+            for name, function in (('tailscale', self._tailscale), ('services', self.services.collect),
+                                   ('router', self.router.collect),
+                                   ('truenas', lambda: self.truenas.collect(device_names))):
                 value, error = self._run(name, function)
                 if error:
                     errors[name] = error
                 else:
                     results[name] = value
-            with self._lock:
-                device_names = list(((self._data.get('disks') or {}).get('devices') or {}).keys())
+            truenas = results.get('truenas') or {}
+            if truenas.get('available'):
+                self.disks.set_truenas(truenas['pools'], truenas['temperatures'])
+                if truenas.get('version'):
+                    self.system.os_label = f"TrueNAS {truenas['version']}"
             smart, smart_error = self._run('smart', self.disks.smart, device_names)
             if smart_error:
                 errors['smart'] = smart_error

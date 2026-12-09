@@ -2,6 +2,7 @@
 
 A single-page, btop-flavoured diagnostics dashboard for a Raspberry Pi 5 home server,
 in the Dracula palette. Python standard library only: no pip, no node, nothing to build.
+The same code also runs on a TrueNAS box as a Custom App: see [Install on TrueNAS](#install-on-truenas).
 
 It shows, refreshing every two seconds:
 
@@ -103,6 +104,60 @@ sudo tailscale serve --bg --set-path /jellydash 8585
 sudo tailscale serve --bg --set-path /searxng 80       # nginx's /searxng, for example
 ```
 
+## Install on TrueNAS
+
+Target layout: TrueNAS Community Edition 25.10, apps pool `fast`, the dashboard as a Custom App
+on the stock `python` image with the code bind-mounted from a dataset. In this mode the page
+swaps the Pi-only parts for NAS ones:
+
+- **truenas** box (in place of power): version, overall health, and the alerts from the bell
+  in the TrueNAS UI (SMART failures, degraded pools, failed tasks)
+- **disks**: one row per ZFS pool (layout, status, usable space as the TrueNAS UI counts it,
+  last scrub, device errors) with its member drives underneath (model, temperature, busy,
+  read/write rates), the boot pool, and any drive that is not in a pool yet
+- **mem**: the ZFS ARC gets its own bar and no longer counts as used memory
+- **services** and **tailscale**: read through the Docker socket, since both are app containers
+
+Pools and alerts come from the WebSocket JSON-RPC API (`wss://<nas>/api/current`). The REST
+API is deprecated and removed in TrueNAS 27, so it is not used anywhere.
+
+1. **Dataset.** Datasets, select `fast/appdata`, Add Dataset: name `jellydash`, preset Apps.
+2. **API key.** Create a user for the dashboard with the Read-Only Admin role (Credentials,
+   Users), then create an API key for that user and copy it; it is shown once. Read-only is
+   enough: the dashboard only calls `system.info`, `pool.query`, `pool.dataset.query`,
+   `boot.get_state`, `alert.list` and `disk.temperatures`.
+3. **Files.** Enable the SSH service (System, Services), then from this machine:
+
+   ```sh
+   ./deploy/truenas/push.sh truenas_admin@truenas-scale
+   ```
+
+   Put the target in `deploy/truenas/target` (gitignored) to drop the argument next time. The
+   script copies the code to `/mnt/fast/appdata/jellydash` and, on the first run, the config
+   from `deploy/truenas/config.toml`. An existing config is never overwritten.
+4. **Key into the config.** On the NAS: `sudo nano /mnt/fast/appdata/jellydash/config.toml`
+   and paste the key into `api_key` under `[truenas]`. Check the Jellyfin port there too.
+5. **App.** Apps, Discover Apps, three-dot menu, Install via YAML. Name it `jellydash` and paste
+   [deploy/truenas/app.yaml](deploy/truenas/app.yaml).
+
+The dashboard is then at `http://<nas>:8585`. After changing code, run `push.sh` again; it
+restarts the app. After changing only the config, restart the app from the Apps page.
+
+Things to know:
+
+- The API key only works over TLS. TrueNAS revokes a key the moment it is sent over plain
+  `ws://` or `http://`, so the dashboard refuses any `url` that is not `wss://`.
+- The container runs as root with the host network and PID namespace and the Docker socket,
+  which is what lets it see the whole machine. It has no login, so keep it on the LAN and
+  tailnet. The config sets `actions = []`: there are no command buttons on the NAS.
+- SMART health, power-on time and NVMe wear come from the NAS's own `smartctl`: TrueNAS 25.10
+  has no SMART call in its API, and the python image has no `smartctl`, so the container is
+  `privileged` and enters the host's mount namespace to run it (`smartctl_command` in the
+  config). To avoid a privileged container, drop that line from the YAML and set `smart = false`;
+  TrueNAS still raises its own alert for a failing drive, which the truenas box shows.
+- If the truenas box says the key was rejected, make a new key; the dashboard retries every
+  five minutes, or at once after an app restart.
+
 ## Running `update -r` from the dashboard
 
 The top bar has an `update -r` button. It opens a dialog that shows the exact command,
@@ -188,5 +243,8 @@ On a desktop most Pi-specific readings simply report as unavailable; the page st
 - `jellydash/sampler.py`: background threads (fast loop for cpu/mem/net/disk/power/processes,
   slow loop for tailscale, services and SMART) plus the ring-buffer history for the graphs
 - `jellydash/collectors/`: one module per panel, all read-only and failure-tolerant
+- `jellydash/websocket.py`, `jellydash/docker_api.py`: small standard-library clients for the
+  TrueNAS API and the Docker Engine socket
 - `jellydash/static/`: the page (`index.html`, `style.css`, `app.js`); no dependencies
-- `deploy/`: systemd unit, sudoers, udev rules, installer and push script
+- `deploy/`: systemd unit, sudoers, udev rules, installer and push script for the Pi;
+  `deploy/truenas/` holds the Custom App YAML, config and push script for a NAS

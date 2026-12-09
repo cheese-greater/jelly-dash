@@ -327,6 +327,7 @@ function renderMem(data) {
 	byId('mem-meters').innerHTML = [
 		meterHtml('used', mem.used, mem.total, 'green'),
 		meterHtml('cached', mem.cached, mem.total, 'cyan'),
+		mem.arc ? meterHtml('arc', mem.arc, mem.total, 'pink') : '',
 		meterHtml('free', mem.free, mem.total, 'purple'),
 		mem.swap_total ? meterHtml('swap', mem.swap_used, mem.swap_total, 'orange') : ''
 	].join('');
@@ -339,6 +340,8 @@ function renderMem(data) {
 
 function renderPower(data) {
 	const power = data.power || {};
+	byId('box-power').hidden = power.present === false;
+	if (power.present === false) return;
 	const ups = power.ups || {};
 	const psu = power.psu || {};
 	const throttled = power.throttled || {};
@@ -497,6 +500,61 @@ function renderRouter(data) {
 	container.innerHTML = heading(esc(summary)) + `<div class="meters">${sensorRows}${fanRow}</div>`;
 }
 
+function fmtAgoSeconds(epochSeconds) {
+	if (epochSeconds === null || epochSeconds === undefined) return '';
+	const seconds = Math.max(0, serverNow() - epochSeconds);
+	if (seconds < 90) return 'just now';
+	if (seconds < 3600) return `${Math.round(seconds / 60)}m ago`;
+	if (seconds < 86400) return `${Math.round(seconds / 3600)}h ago`;
+	return `${Math.round(seconds / 86400)}d ago`;
+}
+
+const ALERT_VARIANTS = { INFO: 'info', NOTICE: 'info', WARNING: 'warn' };
+
+/* TrueNAS version, pool health at a glance and the alerts the TrueNAS UI shows under its bell. */
+function renderNas(data) {
+	const nas = data.truenas || {};
+	byId('box-nas').hidden = !nas.enabled;
+	if (!nas.enabled) return;
+	if (!nas.available) {
+		byId('nas-right').innerHTML = '<span class="c-red">api unavailable</span>';
+		byId('nas-status').className = 'source-line unknown';
+		byId('nas-status').innerHTML = `${statusDot('warn')} NO API DATA`;
+		byId('nas-kv').innerHTML = kvHtml([
+			['error', `<span class="c-red">${esc(nas.error || 'waiting for the first answer')}</span>`],
+			['url', esc(nas.url || '--')]
+		]);
+		byId('nas-alerts').innerHTML = '';
+		return;
+	}
+	const pools = nas.pools || [];
+	const alerts = nas.alerts || [];
+	const unhealthy = pools.filter((pool) => !pool.healthy);
+	const serious = alerts.filter((alert) => !ALERT_VARIANTS[alert.level]);
+	const variant = unhealthy.length || serious.length ? 'bad' : (alerts.some((alert) => alert.level === 'WARNING') ? 'warn' : 'ok');
+	const headline = unhealthy.length ? `POOL ${unhealthy.map((pool) => pool.name).join(', ')} ${unhealthy[0].status || 'UNHEALTHY'}`
+		: (serious.length ? `${serious.length} ALERT${serious.length === 1 ? '' : 'S'}` : (variant === 'warn' ? 'WARNINGS' : 'HEALTHY'));
+	byId('nas-right').innerHTML = `<span class="c-comment">${esc(nas.version || '')}</span>`;
+	byId('nas-status').className = `source-line ${{ ok: 'external', warn: 'unknown', bad: 'battery' }[variant]}`;
+	byId('nas-status').innerHTML = `${statusDot(variant)} ${esc(headline)}<small>${pools.length} pool${pools.length === 1 ? '' : 's'} · ${alerts.length} alert${alerts.length === 1 ? '' : 's'}</small>`;
+	const scrubs = pools.filter((pool) => pool.scan && pool.scan.state === 'SCANNING')
+		.map((pool) => `${esc(pool.name)} ${esc(String(pool.scan.function || 'scan').toLowerCase())} ${fmtPct(pool.scan.percentage, 1)}`);
+	byId('nas-kv').innerHTML = kvHtml([
+		['version', esc(nas.version || '--')],
+		nas.product ? ['hardware', esc(nas.product)] : null,
+		scrubs.length ? ['running', scrubs.join(' · ')] : null,
+		(nas.problems || []).length ? ['api', `<span class="c-yellow">${esc(nas.problems.join('; '))}</span>`] : null
+	]);
+	byId('nas-alerts').innerHTML = alerts.map((alert) => {
+		const alertVariant = ALERT_VARIANTS[alert.level] || 'bad';
+		return `<div class="row">
+			<span>${statusDot(alertVariant === 'info' ? 'dim' : alertVariant)}</span>
+			<div class="main">${tag(alert.level.toLowerCase(), alertVariant)}<span class="right meta">${esc(fmtAgoSeconds(alert.at))}</span></div>
+			<div class="sub"><b>${esc(alert.text)}</b></div>
+		</div>`;
+	}).join('') || '<div class="c-comment">no alerts</div>';
+}
+
 function renderTailscale(data) {
 	const tailscale = data.tailscale || {};
 	const viewer = data.viewer || {};
@@ -570,8 +628,8 @@ function renderDisks(data) {
 	byId('disks-right').innerHTML = `<span class="c-purple">r ${fmtRate(read)}</span> <span class="c-green">w ${fmtRate(write)}</span>`;
 	graphs.disk.update([data.history.disk_read, data.history.disk_write], data.meta.interval);
 
-	byId('disks-list').innerHTML = mounts.map((mount) => {
-		const device = devices[mount.base_device] || {};
+	/* Facts about one physical drive, shared by mount rows, pool members and unassigned disks. */
+	const deviceFacts = (device) => {
 		const smart = device.smart;
 		let smartHtml = '';
 		if (smart && smart.available) {
@@ -582,7 +640,6 @@ function renderDisks(data) {
 		}
 		const temp = device.temp_c ?? (smart && smart.temp_c);
 		const facts = [
-			device.model ? esc(device.model) : null,
 			device.transport ? `${esc(device.transport)}${device.rotational ? ' hdd' : (device.transport === 'nvme' || device.transport === 'sd card' ? '' : ' ssd')}` : null,
 			device.size ? fmtBytes(device.size, 0) : null,
 			temp !== null && temp !== undefined ? `<span class="${levelClass(temp, 55, 70)}">${Number(temp).toFixed(0)} °C</span>` : null,
@@ -590,15 +647,76 @@ function renderDisks(data) {
 			smart && smart.power_on_hours ? `${Math.round(smart.power_on_hours / 24)} d on` : null,
 			smart && smart.percentage_used !== undefined && smart.percentage_used !== null ? `${smart.percentage_used}% worn` : null
 		].filter(Boolean).join(' · ');
-		const subLine = [facts, smartHtml].filter(Boolean).join(' · ');
+		return [facts, smartHtml].filter(Boolean).join(' · ');
+	};
+	const rates = (readRate, writeRate) => `<span class="c-purple">r ${fmtRate(readRate)}</span> <span class="c-green">w ${fmtRate(writeRate)}</span>`;
+	const sumRate = (names, key) => {
+		const values = names.map((name) => (devices[name] || {})[key]).filter((value) => value !== null && value !== undefined);
+		return values.length ? values.reduce((sum, value) => sum + value, 0) : null;
+	};
+
+	const pools = disks.pools || [];
+	const pooled = new Set();
+	const poolRows = pools.map((pool) => {
+		const names = pool.disks.map((disk) => disk.name).filter(Boolean);
+		names.forEach((name) => pooled.add(name));
+		const degraded = !pool.healthy || pool.errors > 0;
+		const variant = degraded ? 'bad' : (pool.warning || pool.percent >= 90 ? 'warn' : 'ok');
+		const scan = pool.scan;
+		let scanText = '';
+		if (scan && scan.state === 'SCANNING') {
+			scanText = `${esc(String(scan.function || 'scan').toLowerCase())} ${fmtPct(scan.percentage, 1)}${scan.seconds_left ? `, ${fmtDuration(scan.seconds_left)} left` : ''}`;
+		} else if (scan && scan.state === 'FINISHED') {
+			scanText = `last ${esc(String(scan.function || 'scan').toLowerCase())} ${esc(fmtAgoSeconds(scan.finished_at))}, ${scan.errors ? `<span class="c-red">${scan.errors} errors</span>` : 'no errors'}`;
+		} else if (scan && scan.state) {
+			scanText = `${esc(String(scan.function || 'scan').toLowerCase())} ${esc(String(scan.state).toLowerCase())}`;
+		}
+		const notes = [
+			scanText || 'never scrubbed',
+			pool.errors ? `<span class="c-red">${pool.errors} device errors</span>` : null,
+			pool.status_detail ? `<b>${esc(pool.status_detail)}</b>` : null
+		].filter(Boolean).join(' · ');
+		const members = pool.disks.map((disk) => {
+			const device = devices[disk.name] || {};
+			const errors = disk.read_errors + disk.write_errors + disk.checksum_errors;
+			const state = disk.status && disk.status !== 'ONLINE' ? tag(disk.status, 'bad') : '';
+			const errorText = errors ? `<span class="c-red">r${disk.read_errors} w${disk.write_errors} c${disk.checksum_errors} errors</span>` : '';
+			const role = disk.role && disk.role !== 'data' ? tag(disk.role, 'dim') : '';
+			return `<div class="member"><span class="disk" title="${esc(device.model || '')}">${esc(disk.name || disk.device || '?')}</span>${role}${state}<span>${[deviceFacts(device), errorText].filter(Boolean).join(' · ')}</span><span class="right">${rates(device.read_rate, device.write_rate)}</span></div>`;
+		}).join('');
+		const hasUsage = pool.percent !== null && pool.percent !== undefined;
+		return `<div class="row">
+			<span>${statusDot(variant)}</span>
+			<div class="main"><span class="name">${esc(pool.name)}</span>${pool.layout ? `<span class="meta">${esc(pool.layout)}</span>` : ''}${tag('zfs', 'dim')}${tag(pool.status || 'UNKNOWN', pool.healthy ? 'ok' : 'bad')}
+				<span class="right">${rates(sumRate(names, 'read_rate'), sumRate(names, 'write_rate'))}</span></div>
+			${hasUsage ? `<div class="usage">${labeledBarHtml(pool.percent, `${fmtBytes(pool.used)} used`, `${fmtBytes(pool.free)} free`)}<span class="pct ${levelClass(pool.percent, 75, 90)}">${fmtPct(pool.percent)}</span></div>` : ''}
+			<div class="sub">${notes}</div>
+			${members}
+		</div>`;
+	});
+
+	const mountRows = mounts.map((mount) => {
+		const device = devices[mount.base_device] || {};
+		pooled.add(mount.base_device);
+		const subLine = deviceFacts(device);
 		return `<div class="row">
 			<span>${statusDot(mount.percent >= 90 ? 'bad' : (mount.percent >= 75 ? 'warn' : 'ok'))}</span>
 			<div class="main"><span class="name">${esc(mount.mountpoint)}</span><span class="meta">${esc(mount.device)}</span>${tag(mount.fstype, 'dim')}
-				<span class="right"><span class="c-purple">r ${fmtRate(device.read_rate)}</span> <span class="c-green">w ${fmtRate(device.write_rate)}</span></span></div>
+				<span class="right">${rates(device.read_rate, device.write_rate)}</span></div>
 			<div class="usage">${labeledBarHtml(mount.percent, `${fmtBytes(mount.used)} used`, `${fmtBytes(mount.free)} free`)}<span class="pct ${levelClass(mount.percent, 75, 90)}">${fmtPct(mount.percent)}</span></div>
 			${subLine ? `<div class="sub">${subLine}</div>` : ''}
 		</div>`;
-	}).join('') || '<div class="c-comment">no mounted block devices</div>';
+	});
+
+	/* Drives that belong to no pool and hold no mounted filesystem, such as new disks still being tested. */
+	const spareRows = Object.values(devices).filter((device) => !pooled.has(device.name)).map((device) => `<div class="row">
+			<span>${statusDot('dim')}</span>
+			<div class="main"><span class="name" title="${esc(device.model || '')}">${esc(device.name)}</span>${tag('not in a pool', 'dim')}
+				<span class="right">${rates(device.read_rate, device.write_rate)}</span></div>
+			<div class="sub">${deviceFacts(device)}</div>
+		</div>`);
+
+	byId('disks-list').innerHTML = [...poolRows, ...mountRows, ...spareRows].join('') || '<div class="c-comment">no mounted block devices</div>';
 }
 
 function renderProcesses(data) {
@@ -625,7 +743,7 @@ function renderErrors(data) {
 	byId('footnote').textContent = `jellydash ${data.meta.version} · sampled ${sampledAgo !== null ? sampledAgo.toFixed(1) + 's' : '--'} ago · every ${data.meta.interval}s · history ${data.meta.history_points} points`;
 }
 
-/* ---------- actions: run a command on the Pi and stream its output ---------- */
+/* ---------- actions: run a command on the server and stream its output ---------- */
 
 const ANSI_COLORS = [
 	'#21222c', '#ff5555', '#50fa7b', '#f1fa8c', '#bd93f9', '#ff79c6', '#8be9fd', '#f8f8f2',
@@ -943,7 +1061,7 @@ function attachActionStream(name, offset) {
 	});
 	source.onerror = () => {
 		if (source.readyState === EventSource.CLOSED) return;
-		terminal.notice('connection lost, retrying… (if the update reboots the Pi this is expected)');
+		terminal.notice('connection lost, retrying… (if the command reboots the server this is expected)');
 	};
 	updateActionStatus((findAction(name) || {}).run);
 	actionState.timer = setInterval(() => updateActionStatus((findAction(name) || {}).run), 1000);
@@ -1008,6 +1126,7 @@ function render(data) {
 	renderCpu(data);
 	renderMem(data);
 	renderPower(data);
+	renderNas(data);
 	renderNetwork(data);
 	renderRouter(data);
 	renderTailscale(data);
