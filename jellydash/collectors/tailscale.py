@@ -5,10 +5,25 @@ import json
 from ..util import run
 
 
-def collect_tailscale():
-    code, output, error = run(['tailscale', 'status', '--json'], timeout=8)
+def _status_output(container, docker):
+    """Return (returncode, stdout, stderr) of `tailscale status --json`, from the host's CLI or,
+    when tailscaled runs as a container (a TrueNAS app), from inside that container."""
+    command = ['tailscale', 'status', '--json']
+    if container:
+        if docker is None or not docker.available():
+            return None, '', f'docker socket missing, cannot reach container {container}'
+        try:
+            return docker.exec(container, command, timeout=8)
+        except OSError as error:
+            return None, '', str(error)
+    code, output, error = run(command, timeout=8)
     if code not in (0, None):
-        code, output, error = run(['tailscale', 'status', '--json'], timeout=8, use_sudo=True)
+        code, output, error = run(command, timeout=8, use_sudo=True)
+    return code, output, error
+
+
+def collect_tailscale(container='', docker=None):
+    code, output, error = _status_output(container, docker)
     if code is None:
         return {'available': False, 'state': 'unavailable', 'error': error.strip()}
     if code != 0:

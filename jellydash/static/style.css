@@ -304,6 +304,11 @@ body {
 .tag.info { color: var(--cyan); background: rgba(139, 233, 253, 0.12); }
 .tag.dim { color: var(--comment); }
 
+.row .member { grid-column: 2; display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; font-size: 12px; color: var(--comment); margin-top: 2px; }
+.row .member .disk { color: var(--fg); font-weight: 600; min-width: 4.5em; }
+.row .member .right { color: var(--fg); }
+.list-head { color: var(--comment); font-size: 12px; margin-top: 2px; }
+
 .viewer { padding: 6px 8px; border-radius: 5px; background: rgba(189, 147, 249, 0.1); font-size: 12px; }
 .viewer b { color: var(--purple); }
 .health { color: var(--yellow); font-size: 12px; }

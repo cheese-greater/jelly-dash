@@ -1,11 +1,11 @@
 """Service health: systemd unit, docker container and HTTP probe per service."""
 
-import json
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
+from ..docker_api import DockerClient
 from ..util import dotted_get, http_probe, read_text, run
 
 
@@ -13,8 +13,9 @@ VERSION_REFRESH_SECONDS = 600
 
 
 class ServiceCollector:
-    def __init__(self, services_config):
+    def __init__(self, services_config, docker=None):
         self.services = list(services_config or [])
+        self.docker = docker or DockerClient()
         self._version_cache = {}
 
     def collect(self):
@@ -76,7 +77,8 @@ class ServiceCollector:
                 docker = self._docker(container)
                 if docker['found']:
                     process_running = docker['running']
-                    result.update(runner=f'docker:{container}', uptime_s=docker['uptime_s'], detail=docker['detail'])
+                    result.update(runner=f"docker:{docker['name']}", uptime_s=docker['uptime_s'], pid=docker['pid'],
+                                  restarts=docker['restarts'], detail=docker['detail'])
                     break
         http = None
         url = None
@@ -143,24 +145,28 @@ class ServiceCollector:
             pass
         return info
 
-    @staticmethod
-    def _docker(container):
-        info = {'found': False, 'running': False, 'uptime_s': None, 'detail': ''}
-        code, output, _ = run(['docker', 'inspect', container], timeout=8)
-        if code != 0:
+    def _docker(self, container):
+        info = {'found': False, 'running': False, 'uptime_s': None, 'pid': None, 'restarts': None, 'detail': '',
+                'name': container}
+        if not self.docker.available():
             return info
         try:
-            entries = json.loads(output)
-        except ValueError:
+            entry = self.docker.inspect(container)
+        except OSError:
             return info
-        if not entries:
+        if not entry:
             return info
-        entry = entries[0]
         state = entry.get('State') or {}
         info['found'] = True
+        info['name'] = (entry.get('Name') or container).lstrip('/')
         info['running'] = bool(state.get('Running'))
-        image = (entry.get('Config') or {}).get('Image', '')
-        info['detail'] = f"{state.get('Status', 'unknown')} {image}".strip()
+        info['pid'] = state.get('Pid') or None
+        info['restarts'] = entry.get('RestartCount')
+        # Catalog apps pin images by digest; the tag is enough to read.
+        image = (entry.get('Config') or {}).get('Image', '').split('@sha256:')[0]
+        health = (state.get('Health') or {}).get('Status')
+        info['detail'] = ' '.join(part for part in (state.get('Status', 'unknown'),
+                                                    f'({health})' if health else '', image) if part)
         started = state.get('StartedAt') or ''
         if info['running'] and started:
             trimmed = re.sub(r'(\.\d{6})\d+', r'\1', started).replace('Z', '+00:00')

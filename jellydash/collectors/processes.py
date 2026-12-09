@@ -9,14 +9,38 @@ CLOCK_TICKS = os.sysconf('SC_CLK_TCK')
 
 
 class ProcessCollector:
-    def __init__(self, top_count=15, show_kernel_threads=False):
+    def __init__(self, top_count=15, show_kernel_threads=False, passwd_file=''):
         self.top_count = top_count
         self.show_kernel_threads = show_kernel_threads
+        self.passwd_file = passwd_file
         self._previous = {}
         self._previous_time = None
         self._user_cache = {}
+        self._passwd_users = {}
+        self._passwd_modified = None
+
+    def _load_passwd_file(self):
+        """In a container with the host's PID namespace the uids belong to the host, so names
+        come from the host's passwd file (mounted read-only) rather than the container's."""
+        try:
+            modified = os.stat(self.passwd_file).st_mtime
+            if modified == self._passwd_modified:
+                return
+            users = {}
+            with open(self.passwd_file, 'r', encoding='utf-8', errors='replace') as handle:
+                for line in handle:
+                    fields = line.split(':')
+                    if len(fields) >= 3 and fields[2].isdigit():
+                        users.setdefault(int(fields[2]), fields[0])
+        except OSError:
+            return
+        self._passwd_users = users
+        self._passwd_modified = modified
+        self._user_cache = {}
 
     def _user_name(self, uid):
+        if uid in self._passwd_users:
+            return self._passwd_users[uid]
         if uid not in self._user_cache:
             try:
                 self._user_cache[uid] = pwd.getpwuid(uid).pw_name
@@ -26,6 +50,8 @@ class ProcessCollector:
 
     def collect(self):
         now = time.monotonic()
+        if self.passwd_file:
+            self._load_passwd_file()
         elapsed = (now - self._previous_time) if self._previous_time else None
         cpu_count = os.cpu_count() or 1
         current = {}

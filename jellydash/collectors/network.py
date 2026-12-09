@@ -1,9 +1,28 @@
 """Interfaces, addresses, Wi-Fi signal and throughput."""
 
+import fcntl
 import json
 import os
+import socket
+import struct
 
 from ..util import RateTracker, read_int, read_text, run
+
+
+SIOCGIFADDR = 0x8915
+SIOCGIFNETMASK = 0x891B
+
+
+def ioctl_ipv4_address(name):
+    """IPv4 address of an interface as 'a.b.c.d/prefix', straight from the kernel (no `ip` binary)."""
+    request = struct.pack('256s', name.encode('utf-8')[:15])
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            address = fcntl.ioctl(probe.fileno(), SIOCGIFADDR, request)[20:24]
+            netmask = fcntl.ioctl(probe.fileno(), SIOCGIFNETMASK, request)[20:24]
+    except OSError:
+        return None
+    return f"{socket.inet_ntoa(address)}/{bin(int.from_bytes(netmask, 'big')).count('1')}"
 
 
 class NetworkCollector:
@@ -104,6 +123,16 @@ class NetworkCollector:
     def _addresses():
         code, output, _ = run(['ip', '-j', 'addr'], timeout=3)
         addresses = {}
+        if code is None:
+            # iproute2 is not installed (a slim container image): ask the kernel per interface.
+            try:
+                names = os.listdir('/sys/class/net')
+            except OSError:
+                names = []
+            for name in names:
+                address = ioctl_ipv4_address(name)
+                addresses[name] = [address] if address else []
+            return addresses
         if code != 0:
             return addresses
         try:

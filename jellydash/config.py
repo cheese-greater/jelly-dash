@@ -51,10 +51,26 @@ DEFAULT_CONFIG = {
         'exclude_fstypes': ['squashfs', 'tmpfs', 'devtmpfs', 'overlay', 'iso9660', 'fuse.portal'],
         'exclude_mounts': [],
         'smart': True,
-        'smart_interval': 300
+        'smart_interval': 300,
+        'smartctl_command': ['smartctl']
     },
     'processes': {
-        'show_kernel_threads': False
+        'show_kernel_threads': False,
+        'passwd_file': ''
+    },
+    'docker': {
+        'socket': '/var/run/docker.sock'
+    },
+    'tailscale': {
+        'container': ''
+    },
+    'truenas': {
+        'enabled': False,
+        'url': 'wss://127.0.0.1/api/current',
+        'api_key': '',
+        'verify_tls': False,
+        'timeout': 10.0,
+        'show_boot_pool': True
     },
     'actions': [
         {

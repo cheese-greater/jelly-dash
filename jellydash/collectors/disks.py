@@ -2,12 +2,15 @@
 
 import json
 import os
+import re
 import time
 
 from ..util import RateTracker, read_int, read_text, run
 from .hwmon import scan_hwmon
 
 SECTOR_BYTES = 512
+# Whole disks only: no loop/ram devices, ZFS volumes, device-mapper or md layers, or optical drives.
+PHYSICAL_DISK_PATTERN = re.compile(r'^(sd[a-z]+|nvme\d+n\d+|mmcblk\d+|vd[a-z]+|xvd[a-z]+)$')
 
 
 class DiskCollector:
@@ -16,9 +19,19 @@ class DiskCollector:
         self.exclude_mounts = set(disks_config.get('exclude_mounts') or [])
         self.smart_enabled = bool(disks_config.get('smart', True))
         self.smart_interval = float(disks_config.get('smart_interval', 300))
+        # How to start smartctl. A container has no smartctl of its own, so there the command
+        # enters the host's mount namespace first (needs a privileged container sharing host PIDs).
+        self.smartctl_command = [str(part) for part in disks_config.get('smartctl_command') or ['smartctl']]
         self._rates = RateTracker()
         self._smart_cache = {}
         self._smart_checked = {}
+        self._pools = None
+        self._api_temperatures = {}
+
+    def set_truenas(self, pools, temperatures):
+        """Hand over the ZFS pools (None when TrueNAS is not in use) and the API's disk temperatures."""
+        self._pools = pools
+        self._api_temperatures = temperatures or {}
 
     def collect(self):
         mounts = self._mounts()
@@ -30,11 +43,28 @@ class DiskCollector:
             mount['base_device'] = base
             if base and base not in devices:
                 devices[base] = self._device_info(base, diskstats, temperatures)
+        pools = self._pools
+        if pools is not None:
+            # ZFS datasets are not block-device mounts, so the disks come from the pool layout,
+            # plus every other whole disk (drives not in a pool yet still have a temperature).
+            names = []
+            for pool in pools:
+                for disk in pool['disks']:
+                    if not disk['name'] and disk['device']:
+                        disk['name'] = self._base_device(f"/dev/{disk['device']}")
+                    names.append(disk['name'])
+            try:
+                names.extend(sorted(name for name in os.listdir('/sys/block') if PHYSICAL_DISK_PATTERN.match(name)))
+            except OSError:
+                pass
+            for name in names:
+                if name and name not in devices and os.path.exists(f'/sys/class/block/{name}'):
+                    devices[name] = self._device_info(name, diskstats, temperatures)
         live_keys = set()
         for name in devices:
             live_keys.update({f'{name}:read', f'{name}:write', f'{name}:busy'})
         self._rates.forget_missing(live_keys)
-        return {'mounts': mounts, 'devices': devices}
+        return {'mounts': mounts, 'devices': devices, 'pools': pools}
 
     def smart(self, device_names):
         """Refresh SMART data for the given base devices (slow, call rarely)."""
@@ -147,6 +177,15 @@ class DiskCollector:
             if device_path and (device_path.startswith(hwmon_device) or hwmon_device.startswith(device_path)):
                 temperature = value
                 break
+        if temperature is None:
+            # With NVMe multipath the block device hangs off a virtual subsystem, so match the
+            # hwmon chip by controller name (nvme0n1 -> nvme0) instead of by path.
+            controller = re.match(r'(nvme\d+)n\d+$', name)
+            if controller:
+                temperature = next((value for hwmon_device, value in temperatures.items()
+                                    if os.path.basename(hwmon_device) == controller.group(1)), None)
+        if temperature is None:
+            temperature = self._api_temperatures.get(name)
         return {
             'name': name,
             'model': model.strip(),
@@ -162,8 +201,8 @@ class DiskCollector:
 
     def _smartctl(self, name):
         if not self.smart_enabled:
-            return {'available': False, 'detail': 'disabled in config'}
-        code, output, error = run(['smartctl', '--json=c', '-n', 'standby', '-H', '-A', '-i', f'/dev/{name}'],
+            return None
+        code, output, error = run(self.smartctl_command + ['--json=c', '-n', 'standby', '-H', '-A', '-i', f'/dev/{name}'],
                                   timeout=20, use_sudo=True)
         if code is None:
             return {'available': False, 'detail': error or 'smartctl unavailable (apt install smartmontools)'}

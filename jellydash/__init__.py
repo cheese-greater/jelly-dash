@@ -1,3 +1,3 @@
-"""jellydash: a btop-flavoured diagnostics dashboard for a Raspberry Pi home server."""
+"""jellydash: a btop-flavoured diagnostics dashboard for a home server (Raspberry Pi or TrueNAS)."""
 
-__version__ = '0.1.0'
+__version__ = '0.2.0'
