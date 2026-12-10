@@ -9,11 +9,11 @@ small JSON file.
 
 import json
 import os
-import re
 import threading
 import time
 
-CONTAINER_ID_PATTERN = re.compile(r'[0-9a-f]{64}')
+from .collectors.containers import CONTAINER_ID_PATTERN, ContainerCpuCollector
+
 SAVE_INTERVAL_SECONDS = 60.0
 MAX_CONSUMERS = 8
 MEBIBYTE = 1024 * 1024
@@ -34,6 +34,7 @@ class TemperatureAlerts:
         self.busy_disk_rate = float(alerts_config.get('busy_disk_mib_per_second', 5)) * MEBIBYTE
         self.state_file = str(alerts_config.get('state_file') or '')
         self.docker = docker
+        self.container_cpu = ContainerCpuCollector()
         self.error = None
         self._alerts = []
         self._next_id = 1
@@ -141,16 +142,33 @@ class TemperatureAlerts:
         return match.group(0) if match else None
 
     def _consumers(self, process_usage):
-        """CPU and memory per app, and per process name for whatever runs outside the apps."""
-        busy = [process for process in process_usage if process['cpu'] > 0]
-        apps = self._container_apps() if busy else {}
+        """CPU and memory per app, and per process name for whatever runs outside the apps.
+
+        An app's CPU comes from its containers' cgroups where those can be read, because that also
+        counts children too short-lived to appear in a process sample; otherwise its processes are summed.
+        """
+        container_shares = self.container_cpu.last_usage
+        any_busy = bool(container_shares) or any(process['cpu'] > 0 for process in process_usage)
+        apps = self._container_apps() if any_busy else {}
         totals = {}
-        for process in busy:
-            app = apps.get(self._container_id(process['pid'])) if apps else None
-            key = ('app', app) if app else ('process', process['name'])
-            total = totals.setdefault(key, {'kind': key[0], 'name': key[1], 'cpu': 0.0, 'mem': 0})
-            total['cpu'] += process['cpu']
-            total['mem'] += process['mem']
+
+        def total_for(kind, name):
+            return totals.setdefault((kind, name), {'kind': kind, 'name': name, 'cpu': 0.0, 'mem': 0})
+
+        for container_id, share in container_shares.items():
+            if container_id in apps:
+                total_for('app', apps[container_id])['cpu'] += share
+        for process in process_usage:
+            if process['cpu'] <= 0 and not container_shares:
+                continue
+            container_id = self._container_id(process['pid']) if apps else None
+            app = apps.get(container_id)
+            if app and container_id in container_shares:
+                total_for('app', app)['mem'] += process['mem']
+            elif process['cpu'] > 0:
+                total = total_for('app', app) if app else total_for('process', process['name'])
+                total['cpu'] += process['cpu']
+                total['mem'] += process['mem']
         consumers = [dict(total, cpu=round(total['cpu'], 1)) for total in totals.values()
                      if total['cpu'] >= self.busy_cpu_percent]
         consumers.sort(key=lambda consumer: consumer['cpu'], reverse=True)
@@ -180,9 +198,10 @@ class TemperatureAlerts:
     # ---------- the excursion state machine ----------
 
     def observe(self, cpu, memory, disks, router, process_usage, gpu=None):
-        """Feed one sample. Cheap unless a sensor has just gone critical."""
+        """Feed one sample. Cheap (one small file per container) unless a sensor has just gone critical."""
         if not self.enabled:
             return
+        self.container_cpu.collect()
         if not self._primed:
             # CPU shares and disk rates are differences between two samples, so the first one has none to record.
             self._primed = True
