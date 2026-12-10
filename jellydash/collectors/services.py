@@ -10,6 +10,9 @@ from ..util import dotted_get, http_probe, read_text, run
 
 
 VERSION_REFRESH_SECONDS = 600
+# An image tag such as ":v1.106.4" or ":12.4" doubles as the version when no version_url is set;
+# tags like ":latest" or ":stable" do not.
+IMAGE_VERSION_TAG = re.compile(r':v?(\d+(?:\.\d+)+)[^:/]*$')
 
 
 class ServiceCollector:
@@ -78,7 +81,7 @@ class ServiceCollector:
                 if docker['found']:
                     process_running = docker['running']
                     result.update(runner=f"docker:{docker['name']}", uptime_s=docker['uptime_s'], pid=docker['pid'],
-                                  restarts=docker['restarts'], detail=docker['detail'])
+                                  restarts=docker['restarts'], detail=docker['detail'], version=docker['version'])
                     break
         http = None
         url = None
@@ -88,7 +91,8 @@ class ServiceCollector:
             result['latency_ms'] = http['latency_ms']
             result['http_status'] = http['status']
         if service.get('version_url') and (http is None or http['ok']):
-            result['version'] = self._cached_version(service)
+            # The app's own version is more precise than the image tag, which may be only major.minor.
+            result['version'] = self._cached_version(service) or result['version']
         if http is not None:
             if http['ok']:
                 result['status'] = 'up'
@@ -147,7 +151,7 @@ class ServiceCollector:
 
     def _docker(self, container):
         info = {'found': False, 'running': False, 'uptime_s': None, 'pid': None, 'restarts': None, 'detail': '',
-                'name': container}
+                'name': container, 'version': None}
         if not self.docker.available():
             return info
         try:
@@ -164,6 +168,8 @@ class ServiceCollector:
         info['restarts'] = entry.get('RestartCount')
         # Catalog apps pin images by digest; the tag is enough to read.
         image = (entry.get('Config') or {}).get('Image', '').split('@sha256:')[0]
+        tag_match = IMAGE_VERSION_TAG.search(image)
+        info['version'] = tag_match.group(1) if tag_match else None
         health = (state.get('Health') or {}).get('Status')
         info['detail'] = ' '.join(part for part in (state.get('Status', 'unknown'),
                                                     f'({health})' if health else '', image) if part)

@@ -118,6 +118,13 @@ version_url = "http://127.0.0.1:30013/System/Info/Public"
 version_key = "Version"
 
 [[services]]
+name = "SearXNG"
+docker = "ix-searxng-*"
+url = "http://127.0.0.1:30053/healthz"
+version_url = "http://127.0.0.1:30053/config"
+version_key = "version"
+
+[[services]]
 name = "Tailscale"
 docker = "ix-tailscale-*"
 
