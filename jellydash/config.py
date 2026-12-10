@@ -87,6 +87,13 @@ DEFAULT_CONFIG = {
             'version_key': 'Version'
         },
         {
+            'name': 'SearXNG',
+            'docker': 'ix-searxng-*',
+            'url': 'http://127.0.0.1:30053/healthz',
+            'version_url': 'http://127.0.0.1:30053/config',
+            'version_key': 'version'
+        },
+        {
             'name': 'Tailscale',
             'docker': 'ix-tailscale-*'
         }
