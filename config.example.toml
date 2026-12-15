@@ -1,5 +1,5 @@
 # jellydash configuration for a TrueNAS box, where it runs as a Custom App (deploy/truenas/app.yaml).
-# Lives at /mnt/<pool>/appdata/jellydash/config.toml on the NAS; deploy/truenas/push.sh puts this
+# Lives in the app's dataset on the NAS as config.toml (gitignored); deploy/truenas/push.sh puts this
 # file there on the first run and never overwrites it afterwards. Restart the app after editing.
 # Every key is optional; anything left out keeps the built-in default shown here.
 
@@ -22,7 +22,8 @@ top_processes = 15
 # ZFS pools, datasets, alerts and version, over the WebSocket JSON-RPC API.
 [truenas]
 # Must be wss://. TrueNAS revokes an API key the moment it is used without TLS.
-# If the web UI's HTTPS port is not 443, add it: wss://127.0.0.1:8443/api/current
+# If the web UI's HTTPS port is not 443 (moved so a reverse proxy can have 443), add it, in step
+# with System > General Settings > GUI: wss://127.0.0.1:8443/api/current
 url = "wss://127.0.0.1/api/current"
 # Create a user with the Read-Only Admin role, then an API key for it, and paste the key here
 # (or set the JELLYDASH_TRUENAS_API_KEY environment variable in the app YAML).
@@ -55,7 +56,8 @@ hide_prefixes = ["veth", "br-", "docker", "virbr"]
 # (crit may be null; "wireguard" is the output of deploy/router/jellydash-wireguard). Polled every
 # slow_interval. Set url = "" to hide both. Shown on the page without any user:password@ or query
 # string, so a credential in the URL never reaches a browser.
-url = "https://192.0.2.1/cgi-bin/temps"
+# e.g. url = "https://<router address>/cgi-bin/temps"
+url = ""
 verify_tls = false        # routers serve a self-signed certificate
 timeout = 4.0
 
@@ -90,8 +92,8 @@ socket = "/var/run/docker.sock"     # used for `docker = ...` services and the a
 # WireGuard runs on the router, which reports its peers in the [router] url JSON under a
 # "wireguard" key (deploy/router/jellydash-wireguard). No key of any kind is sent, only names,
 # tunnel addresses, endpoints, handshake times and traffic. Visitors from these subnets are
-# labelled as coming over WireGuard even when no peer matches.
-subnets = ["192.0.2.0/24"]
+# labelled as coming over WireGuard even when no peer matches, e.g. subnets = ["10.0.0.0/24"].
+subnets = []
 
 # Critical temperatures. When a sensor reaches its limit the dashboard records one alert with
 # what the NAS was doing at that moment: the apps and host processes using CPU and the disks

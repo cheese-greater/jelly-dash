@@ -2,4 +2,4 @@ __pycache__/
 *.pyc
 config.toml
 screenshots/
-deploy/truenas/target
+deploy/site.env

@@ -4,7 +4,7 @@
 #   {"now": 1734200000,
 #    "interfaces": [{"name": "wg0", "listen_port": 51820}],
 #    "peers": [{"interface": "wg0", "name": "phone", "endpoint": "203.0.113.5:41234",
-#               "allowed_ips": "192.0.2.2/32", "latest_handshake": 1734199950, "rx_bytes": 123, "tx_bytes": 456}]}
+#               "allowed_ips": "10.0.0.2/32", "latest_handshake": 1734199950, "rx_bytes": 123, "tx_bytes": 456}]}
 #
 # No key of any kind leaves the router. Only the wg subcommands that never print secrets are used
 # (interfaces, listen-port, endpoints, allowed-ips, latest-handshakes, transfer). Never switch to

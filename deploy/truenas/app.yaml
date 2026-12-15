@@ -1,5 +1,6 @@
 # jellydash as a TrueNAS Custom App.
-# Apps > Discover Apps > (three-dot menu) > Install via YAML; name the app "jellydash" and paste this.
+# Apps > Discover Apps > (three-dot menu) > Install via YAML; name the app "jellydash" and paste the
+# copy that push.sh leaves in the app's dataset (app.yaml there), which has __APP_DIR__ filled in.
 # The code and config.toml live in the dataset mounted at /app (deploy/truenas/push.sh puts them there).
 services:
   jellydash:
@@ -19,9 +20,9 @@ services:
       PYTHONUNBUFFERED: "1"
       PYTHONDONTWRITEBYTECODE: "1"
     volumes:
-      - /mnt/<pool>/appdata/jellydash:/app:ro
+      - __APP_DIR__:/app:ro
       # The only writable path: the temperature alerts are kept here across restarts.
-      - /mnt/<pool>/appdata/jellydash/data:/data
+      - __APP_DIR__/data:/data
       # App status for the services box and the temperature alerts. This socket is root-equivalent
       # on the NAS; remove the line to do without it (services then rely on their URLs only).
       - /var/run/docker.sock:/var/run/docker.sock

@@ -48,16 +48,18 @@ with the code bind-mounted from a dataset.
 3. **Files.** Enable the SSH service (System, Services), then from this machine:
 
    ```sh
-   ./deploy/truenas/push.sh admin@nas.local
+   cp deploy/site.env.example deploy/site.env   # then set the SSH login and the dataset path
+   ./deploy/truenas/push.sh
    ```
 
-   Put the target in `deploy/truenas/target` (gitignored) to drop the argument next time. The
-   script copies the code to `/mnt/<pool>/appdata/jellydash` and, on the first run, the config
+   `deploy/site.env` is gitignored, so your hostnames and paths stay out of the repo. The
+   script copies the code to that dataset and, on the first run, the config
    from [config.example.toml](config.example.toml). An existing config is never overwritten.
-4. **Key into the config.** On the NAS: `sudo nano /mnt/<pool>/appdata/jellydash/config.toml`
+4. **Key into the config.** On the NAS: `sudo nano <dataset>/config.toml`
    and paste the key into `api_key` under `[truenas]`. Check the Jellyfin port there too.
 5. **App.** Apps, Discover Apps, three-dot menu, Install via YAML. Name it `jellydash` and paste
-   [deploy/truenas/app.yaml](deploy/truenas/app.yaml).
+   the `app.yaml` that push.sh left in the dataset (`sudo cat <dataset>/app.yaml`): it is
+   [deploy/truenas/app.yaml](deploy/truenas/app.yaml) with your dataset path filled in.
 
 The dashboard is then at `http://<nas>:8585`. After changing code, run `push.sh` again; it
 restarts the app. After changing only the config, restart the app from the Apps page.
@@ -108,7 +110,7 @@ install prompt and no offline shell, since neither is allowed on an insecure ori
 See [config.example.toml](config.example.toml); every key has a comment. The things most
 likely to need a change:
 
-- **truenas**: `url` (add the port if the web UI's HTTPS port is not 443) and `api_key`.
+- **truenas**: `url` (add the port if the web UI's HTTPS port is not 443, for example after moving it so Nginx Proxy Manager can have 443) and `api_key`.
 - **UPS**: `source = "nut"` reads the UPS from TrueNAS's UPS service on `localhost:3493` using
   NUT's own TCP protocol. It takes the first UPS that upsd lists; set `nut_ups` to pin a name.
   No login is needed for read-only queries (same as `upsc`). `source = "none"` hides the box.
@@ -116,13 +118,14 @@ likely to need a change:
   a health URL and a version URL. `url` can be a list and the first that answers wins.
 - **router**: `[router] url` points at a JSON endpoint on the router that lists its temperature
   sensors and fan speed (the format is in the example config). The certificate is not verified
-  by default, since routers serve a self-signed one. Set `url = ""` to hide the section.
+  by default, since routers serve a self-signed one. Empty by default, which hides the section.
+  The temps CGI script itself is [deploy/router/temps](deploy/router/temps) (`/www/cgi-bin/temps`).
 - **wireguard**: the router's endpoint also carries a `wireguard` object, printed by
   [deploy/router/jellydash-wireguard](deploy/router/jellydash-wireguard) (copy it to
   `/usr/libexec/` on the router and add its output to the temps CGI script). It uses only the
   `wg show` subcommands that never print secrets and sends no key of any kind; never replace it
   with `wg show all dump`, which prints the private and preshared keys. `[wireguard] subnets`
-  marks visitors from the tunnel subnet.
+  (empty by default) marks visitors from the tunnel subnet.
 - **alerts**: `[alerts]` sets the critical temperatures (CPU, HDD, SSD, NVMe; the router's
   sensors use their own limits). An excursion ends once the sensor is `clear_margin_c` below
   its limit, and going critical again within `merge_minutes` extends the same alert instead of

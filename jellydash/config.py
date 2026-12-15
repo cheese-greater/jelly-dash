@@ -31,7 +31,7 @@ DEFAULT_CONFIG = {
         'hide_prefixes': ['veth', 'br-', 'docker', 'virbr']
     },
     'router': {
-        'url': 'https://192.0.2.1/cgi-bin/temps',
+        'url': '',
         'verify_tls': False,
         'timeout': 4.0,
         'labels': {
@@ -57,7 +57,7 @@ DEFAULT_CONFIG = {
         'socket': '/var/run/docker.sock'
     },
     'wireguard': {
-        'subnets': ['192.0.2.0/24']
+        'subnets': []
     },
     'truenas': {
         'url': 'wss://127.0.0.1/api/current',

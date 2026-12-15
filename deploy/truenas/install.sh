@@ -3,11 +3,15 @@
 # Usage: sudo ./deploy/truenas/install.sh
 set -euo pipefail
 
-APP_DIR="${JELLYDASH_NAS_DIR:-/mnt/<pool>/appdata/jellydash}"
+APP_DIR="${JELLYDASH_NAS_DIR:-}"
 SOURCE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 if [[ $EUID -ne 0 ]]; then
 	echo "run with sudo: sudo $0" >&2
+	exit 1
+fi
+if [[ -z "$APP_DIR" ]]; then
+	echo "set JELLYDASH_NAS_DIR to the app's dataset (push.sh passes it from deploy/site.env)" >&2
 	exit 1
 fi
 if [[ ! -d "$APP_DIR" ]]; then
@@ -20,7 +24,8 @@ echo "==> files in $APP_DIR"
 rm -rf "$APP_DIR/jellydash"
 cp -r "$SOURCE_DIR/jellydash" "$APP_DIR/"
 find "$APP_DIR/jellydash" -name '__pycache__' -type d -prune -exec rm -rf {} +
-cp "$SOURCE_DIR/deploy/truenas/app.yaml" "$APP_DIR/app.yaml"
+# The YAML in the repo names no dataset; the copy here has this NAS's path filled in.
+sed "s#__APP_DIR__#$APP_DIR#g" "$SOURCE_DIR/deploy/truenas/app.yaml" > "$APP_DIR/app.yaml"
 # Mounted writable at /data: the temperature alerts are stored here.
 mkdir -p "$APP_DIR/data"
 if [[ ! -f "$APP_DIR/config.toml" ]]; then
