@@ -120,6 +120,8 @@ likely to need a change:
   sensors and fan speed (the format is in the example config). The certificate is not verified
   by default, since routers serve a self-signed one. Empty by default, which hides the section.
   The temps CGI script itself is [deploy/router/temps](deploy/router/temps) (`/www/cgi-bin/temps`).
+  It answers only the addresses listed in `/etc/jellydash.allow` on the router (normally just the
+  NAS) and refuses everyone else with 403.
 - **wireguard**: the router's endpoint also carries a `wireguard` object, printed by
   [deploy/router/jellydash-wireguard](deploy/router/jellydash-wireguard) (copy it to
   `/usr/libexec/` on the router and add its output to the temps CGI script). It uses only the

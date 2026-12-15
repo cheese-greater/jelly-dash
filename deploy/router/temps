@@ -2,6 +2,18 @@
 # jellydash's [router] url: temperature sensors, fan speed and WireGuard peers as JSON.
 # Lives at /www/cgi-bin/temps on the OpenWrt router; the WireGuard part comes from
 # /usr/libexec/jellydash-wireguard (in this folder too), which never prints a key.
+#
+# Only the addresses listed in /etc/jellydash.allow (one per line, normally just the NAS) get an
+# answer; everyone else gets 403, whatever the firewall lets through to uhttpd. The file lives
+# only on the router, so no address is kept in the repo.
+ALLOW_FILE=/etc/jellydash.allow
+if ! grep -qxF "${REMOTE_ADDR:-none}" "$ALLOW_FILE" 2>/dev/null; then
+  echo "Status: 403 Forbidden"
+  echo "Content-Type: text/plain"
+  echo
+  echo "forbidden"
+  exit 0
+fi
 echo "Content-Type: application/json"
 echo "Cache-Control: no-store"
 echo
