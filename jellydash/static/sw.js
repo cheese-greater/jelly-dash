@@ -22,7 +22,7 @@ self.addEventListener('activate', (event) => {
 });
 
 /* Only the dashboard's own files are handled; anything else on this origin (another app served
-   under its own path through tailscale serve) goes straight to the network. */
+   under its own path behind the same reverse proxy) goes straight to the network. */
 function isShellRequest(url) {
 	return SHELL.includes(url.pathname) || url.pathname.startsWith(ROOT + 'static/');
 }

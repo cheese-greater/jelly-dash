@@ -24,9 +24,10 @@ It shows, refreshing every two seconds:
   runtime left, load, mains and battery voltage, replace-battery and overload flags, self-test
 - **net**: default interface, link speed, addresses, rx/tx graph, every other interface, and
   the router's temperature sensors and fan speed
-- **tailscale**: backend state, node name and IPs, health warnings, peers with direct vs
-  relayed path, and who is viewing the page right now
-- **services**: Jellyfin and Tailscale (app container state, HTTP health probe, version,
+- **wireguard**: the router's WireGuard interfaces and peers (tunnel address, endpoint, last
+  handshake, traffic), and who is viewing the page right now (LAN, which WireGuard peer, or
+  through Nginx Proxy Manager)
+- **services**: Jellyfin, SearXNG and Nginx Proxy Manager (app container state, HTTP health probe, version,
   uptime, latency, memory, restarts); add more in the config
 - **proc**: top processes by CPU share, for the whole NAS
 
@@ -67,7 +68,7 @@ Things to know:
   `ws://` or `http://`, so the dashboard refuses any `url` that is not `wss://`.
 - The container runs as root with the host network and PID namespace and the Docker socket,
   which is what lets it see the whole machine. It has no login, so keep it on the LAN and
-  tailnet.
+  WireGuard; do not give it a public proxy host in Nginx Proxy Manager.
 - SMART health, power-on time and NVMe wear come from the NAS's own `smartctl`: TrueNAS 25.10
   has no SMART call in its API, and the python image has no `smartctl`, so the container is
   `privileged` and enters the host's mount namespace to run it (`smartctl_command` in the
@@ -84,11 +85,13 @@ The page is a Progressive Web App: a manifest, icons and a small service worker 
 the page shell, so the installed app opens instantly and shows DISCONNECTED when the NAS is
 unreachable instead of a browser error. Live data is never cached.
 
-Browsers only offer installation on HTTPS. The Tailscale app can front the dashboard with a
-certificate for the NAS's MagicDNS name (`tailscale serve --bg 8585`, run inside the Tailscale
-app's container; HTTPS certificates must be enabled for the tailnet). To share port 443 with
-other apps by path, use `tailscale serve --bg --set-path /jellydash 8585` and set
-`base_path = "/jellydash"` under `[server]`; the bare LAN URL keeps working. Then:
+Browsers only offer installation on HTTPS. Nginx Proxy Manager can front the dashboard: add a
+proxy host for it pointing at the NAS on port 8585 with a certificate the browser trusts (the
+action dialog's output stream sends `X-Accel-Buffering: no`, so nginx passes it through
+unbuffered). NPM sends
+`X-Real-IP`, which the dashboard believes only from `trusted_proxies` (loopback and the TrueNAS
+app networks by default). To mount it under a path instead, add a custom location `/jellydash`
+and set `base_path = "/jellydash"` under `[server]`; the bare LAN URL keeps working. Then:
 
 - **Chrome / Edge / Brave on desktop and Android**: click the `install app` button in the
   top bar (it appears once the browser deems the page installable), or the install icon in
@@ -114,6 +117,12 @@ likely to need a change:
 - **router**: `[router] url` points at a JSON endpoint on the router that lists its temperature
   sensors and fan speed (the format is in the example config). The certificate is not verified
   by default, since routers serve a self-signed one. Set `url = ""` to hide the section.
+- **wireguard**: the router's endpoint also carries a `wireguard` object, printed by
+  [deploy/router/jellydash-wireguard](deploy/router/jellydash-wireguard) (copy it to
+  `/usr/libexec/` on the router and add its output to the temps CGI script). It uses only the
+  `wg show` subcommands that never print secrets and sends no key of any kind; never replace it
+  with `wg show all dump`, which prints the private and preshared keys. `[wireguard] subnets`
+  marks visitors from the tunnel subnet.
 - **alerts**: `[alerts]` sets the critical temperatures (CPU, HDD, SSD, NVMe; the router's
   sensors use their own limits). An excursion ends once the sensor is `clear_margin_c` below
   its limit, and going critical again within `merge_minutes` extends the same alert instead of
@@ -136,7 +145,7 @@ the page still renders.
 
 - `jellydash/server.py`: threaded HTTP server; `/` serves the page, `/api/status` the JSON
 - `jellydash/sampler.py`: background threads (fast loop for cpu/mem/gpu/arc/net/disk/power/processes,
-  slow loop for the TrueNAS API, tailscale, services, router and SMART) plus the ring-buffer
+  slow loop for the TrueNAS API, services, router with WireGuard, and SMART) plus the ring-buffer
   history for the graphs
 - `jellydash/alerts.py`: the critical temperature alerts and their JSON store
 - `jellydash/collectors/`: one module per data source, all read-only and failure-tolerant
@@ -144,3 +153,4 @@ the page still renders.
   TrueNAS API and the Docker Engine socket
 - `jellydash/static/`: the page (`index.html`, `style.css`, `app.js`); no dependencies
 - `deploy/truenas/`: the Custom App YAML, the installer that runs on the NAS and the push script
+- `deploy/router/`: the WireGuard status script that runs on the router

@@ -22,7 +22,7 @@ services:
       - /mnt/<pool>/appdata/jellydash:/app:ro
       # The only writable path: the temperature alerts are kept here across restarts.
       - /mnt/<pool>/appdata/jellydash/data:/data
-      # App status and `tailscale status` inside the Tailscale app. This socket is root-equivalent
+      # App status for the services box and the temperature alerts. This socket is root-equivalent
       # on the NAS; remove the line to do without it (services then rely on their URLs only).
       - /var/run/docker.sock:/var/run/docker.sock
       # Host user names for the process list.

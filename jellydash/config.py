@@ -9,6 +9,9 @@ DEFAULT_CONFIG = {
         'bind': '0.0.0.0',
         'port': 8585,
         'base_path': '',
+        # Where a reverse proxy on the NAS connects from: loopback, and the Docker networks TrueNAS
+        # apps get (Nginx Proxy Manager runs as one).
+        'trusted_proxies': ['127.0.0.0/8', '::1/128', '172.16.0.0/12'],
         'log_requests': False,
         'sample_interval': 2.0,
         'slow_interval': 10.0,
@@ -53,8 +56,8 @@ DEFAULT_CONFIG = {
     'docker': {
         'socket': '/var/run/docker.sock'
     },
-    'tailscale': {
-        'container': 'ix-tailscale-*'
+    'wireguard': {
+        'subnets': ['192.0.2.0/24']
     },
     'truenas': {
         'url': 'wss://127.0.0.1/api/current',
@@ -94,8 +97,8 @@ DEFAULT_CONFIG = {
             'version_key': 'version'
         },
         {
-            'name': 'Tailscale',
-            'docker': 'ix-tailscale-*'
+            'name': 'Nginx Proxy Manager',
+            'docker': 'ix-nginx-proxy-manager-*'
         }
     ]
 }

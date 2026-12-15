@@ -1,0 +1,80 @@
+#!/bin/sh
+# WireGuard status for jellydash, run on the OpenWrt router by the CGI script behind [router] url.
+# Prints one JSON object:
+#   {"now": 1734200000,
+#    "interfaces": [{"name": "wg0", "listen_port": 51820}],
+#    "peers": [{"interface": "wg0", "name": "phone", "endpoint": "203.0.113.5:41234",
+#               "allowed_ips": "192.0.2.2/32", "latest_handshake": 1734199950, "rx_bytes": 123, "tx_bytes": 456}]}
+#
+# No key of any kind leaves the router. Only the wg subcommands that never print secrets are used
+# (interfaces, listen-port, endpoints, allowed-ips, latest-handshakes, transfer). Never switch to
+# `wg show all dump` or bare `wg show`: dump prints the interface private key and every peer's
+# preshared key. Public keys are read only to pair each peer with its description in
+# /etc/config/network (uci output is filtered to public_key and description lines before anything
+# else sees it) and are not printed.
+#
+# Install: copy to /usr/libexec/jellydash-wireguard on the router, chmod +x, then make the temps
+# CGI script add it as a "wireguard" key of the object it prints, for example
+#   printf '{"sensors": %s, "fan_pct": %s, "wireguard": %s}\n' "$sensors" "$fan" "$(/usr/libexec/jellydash-wireguard)"
+
+{
+	uci -q show network | grep -E '\.(public_key|description)='
+	for interface in $(wg show interfaces 2>/dev/null); do
+		printf 'iface\t%s\t%s\n' "$interface" "$(wg show "$interface" listen-port)"
+		wg show "$interface" endpoints | sed "s/^/endpoint\t$interface\t/"
+		wg show "$interface" allowed-ips | sed "s/^/allowed\t$interface\t/"
+		wg show "$interface" latest-handshakes | sed "s/^/handshake\t$interface\t/"
+		wg show "$interface" transfer | sed "s/^/transfer\t$interface\t/"
+	done
+} | awk -F '\t' -v now="$(date +%s)" -v quote="'" '
+function escape(text) {
+	gsub(/\\/, "\\\\", text)
+	gsub(/"/, "\\\"", text)
+	gsub(/[[:cntrl:]]/, "", text)
+	return text
+}
+function peer(interface, key,   id) {
+	id = interface SUBSEP key
+	if (!(id in seen)) {
+		seen[id] = 1
+		order[++peer_total] = id
+		peer_interface[id] = interface
+		peer_key[id] = key
+	}
+	return id
+}
+function none(text) { return text == "(none)" ? "" : text }
+/^network\./ {
+	split_at = index($0, "=")
+	path = substr($0, 1, split_at - 1)
+	value = substr($0, split_at + 1)
+	if (substr(value, 1, 1) == quote) value = substr(value, 2, length(value) - 2)
+	match(path, /\.[^.]*$/)
+	section = substr(path, 1, RSTART - 1)
+	if (substr(path, RSTART + 1) == "public_key") section_key[section] = value
+	else section_name[section] = value
+	next
+}
+$1 == "iface" { interfaces[++interface_total] = $2; interface_port[$2] = $3; next }
+$1 == "endpoint" { endpoint[peer($2, $3)] = none($4); next }
+$1 == "allowed" { allowed[peer($2, $3)] = none($4); next }
+$1 == "handshake" { handshake[peer($2, $3)] = $4; next }
+$1 == "transfer" { id = peer($2, $3); received[id] = $4; sent[id] = $5; next }
+END {
+	for (section in section_key) if (section in section_name) name_of[section_key[section]] = section_name[section]
+	printf "{\"now\":%d,\"interfaces\":[", now
+	for (index_number = 1; index_number <= interface_total; index_number++) {
+		interface = interfaces[index_number]
+		printf "%s{\"name\":\"%s\",\"listen_port\":%d}", (index_number > 1 ? "," : ""),
+			escape(interface), interface_port[interface] + 0
+	}
+	printf "],\"peers\":["
+	for (index_number = 1; index_number <= peer_total; index_number++) {
+		id = order[index_number]
+		printf "%s{\"interface\":\"%s\",\"name\":\"%s\",\"endpoint\":\"%s\",\"allowed_ips\":\"%s\",\"latest_handshake\":%.0f,\"rx_bytes\":%.0f,\"tx_bytes\":%.0f}",
+			(index_number > 1 ? "," : ""), escape(peer_interface[id]),
+			escape(name_of[peer_key[id]]), escape(endpoint[id]), escape(allowed[id]),
+			handshake[id] + 0, received[id] + 0, sent[id] + 0
+	}
+	print "]}"
+}'

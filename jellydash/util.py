@@ -7,6 +7,7 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit, urlunsplit
 
 
 def run(args, timeout=5.0, use_sudo=False):
@@ -47,6 +48,23 @@ def read_int(path, default=None):
         return int(text)
     except ValueError:
         return default
+
+
+def redact_url(url):
+    """The URL as it may be shown on the page: no user:password@ and no query string or fragment,
+    since either can carry a credential (https://user:pass@host/, ?token=...)."""
+    if not url:
+        return url
+    try:
+        parts = urlsplit(str(url))
+        host = parts.hostname or ''
+        if ':' in host:
+            host = f'[{host}]'
+        if parts.port:
+            host = f'{host}:{parts.port}'
+    except ValueError:
+        return '(unparseable URL)'
+    return urlunsplit((parts.scheme, host, parts.path, '', ''))
 
 
 def http_probe(url, timeout=3.0, want_json=False):

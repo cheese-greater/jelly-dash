@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 from ..docker_api import DockerClient
-from ..util import dotted_get, http_probe, read_text, run
+from ..util import dotted_get, http_probe, read_text, redact_url, run
 
 
 VERSION_REFRESH_SECONDS = 600
@@ -66,7 +66,7 @@ class ServiceCollector:
     def check(self, service):
         result = {'name': service.get('name', '?'), 'status': 'unknown', 'detail': '', 'runner': None,
                   'uptime_s': None, 'pid': None, 'memory': None, 'restarts': None, 'version': None,
-                  'latency_ms': None, 'http_status': None, 'url': service.get('url')}
+                  'latency_ms': None, 'http_status': None, 'url': None}
         process_running = None
         for unit in self._candidates(service.get('systemd')):
             systemd = self._systemd(unit)
@@ -87,7 +87,7 @@ class ServiceCollector:
         url = None
         if service.get('url'):
             url, http = self._first_working(service['url'])
-            result['url'] = url
+            result['url'] = redact_url(url)
             result['latency_ms'] = http['latency_ms']
             result['http_status'] = http['status']
         if service.get('version_url') and (http is None or http['ok']):
@@ -98,7 +98,7 @@ class ServiceCollector:
                 result['status'] = 'up'
             elif process_running:
                 result['status'] = 'degraded'
-                result['detail'] = f"running but {url} failed: {http['error'] or http['status']}"
+                result['detail'] = f"running but {redact_url(url)} failed: {http['error'] or http['status']}"
             else:
                 result['status'] = 'down'
                 if process_running is None:

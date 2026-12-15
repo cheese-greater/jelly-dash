@@ -1,0 +1,26 @@
+#!/bin/sh
+# jellydash's [router] url: temperature sensors, fan speed and WireGuard peers as JSON.
+# Lives at /www/cgi-bin/temps on the OpenWrt router; the WireGuard part comes from
+# /usr/libexec/jellydash-wireguard (in this folder too), which never prints a key.
+echo "Content-Type: application/json"
+echo "Cache-Control: no-store"
+echo
+sep=""; fan="null"
+printf '{"sensors":['
+for h in /sys/class/hwmon/hwmon*; do
+  name=$(cat "$h/name" 2>/dev/null)
+  for t in "$h"/temp*_input; do
+    [ -r "$t" ] || continue
+    base=${t%_input}
+    c=$(awk -v v="$(cat "$t")" 'BEGIN{printf "%.1f", v/1000}')
+    crit=$(cat "${base}_crit" 2>/dev/null)
+    [ -n "$crit" ] && crit=$(awk -v v="$crit" 'BEGIN{printf "%.0f", v/1000}') || crit=null
+    printf '%s{"name":"%s","c":%s,"crit":%s}' "$sep" "$name" "$c" "$crit"
+    sep=","
+  done
+  [ -r "$h/pwm1" ] && fan=$(( $(cat "$h/pwm1") * 100 / 255 ))
+done
+# Missing or failing WireGuard script: null, so the temperatures still parse.
+wireguard=$(/usr/libexec/jellydash-wireguard 2>/dev/null)
+[ -n "$wireguard" ] || wireguard=null
+printf '],"fan_pct":%s,"wireguard":%s}\n' "$fan" "$wireguard"

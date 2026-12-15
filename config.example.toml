@@ -4,14 +4,18 @@
 # Every key is optional; anything left out keeps the built-in default shown here.
 
 [server]
-bind = "0.0.0.0"          # every interface: LAN and tailnet
+bind = "0.0.0.0"          # every interface
 port = 8585
-# Set this when tailscale serve mounts the dashboard under a path, e.g. `--set-path /jellydash`.
+# Set this when the reverse proxy mounts the dashboard under a path, e.g. "/jellydash".
 # The bare URL keeps working too, so LAN access is unaffected.
 base_path = ""
+# Addresses the reverse proxy (Nginx Proxy Manager) connects from. Only requests from these may
+# name the real visitor in X-Real-IP / X-Forwarded-For; from anywhere else those headers are
+# ignored, since anyone could forge them. Loopback plus the Docker networks of TrueNAS apps.
+trusted_proxies = ["127.0.0.0/8", "::1/128", "172.16.0.0/12"]
 log_requests = false      # true logs every HTTP request (handy when debugging a proxy)
 sample_interval = 2.0     # seconds between cpu/mem/net/disk samples
-slow_interval = 10.0      # seconds between TrueNAS API, tailscale, service and router checks
+slow_interval = 10.0      # seconds between TrueNAS API, service and router (and WireGuard) checks
 history_points = 180      # graph length (180 x 2s = 6 minutes)
 top_processes = 15
 
@@ -45,9 +49,12 @@ interfaces = []           # empty = show everything except hidden prefixes
 hide_prefixes = ["veth", "br-", "docker", "virbr"]
 
 [router]
-# Temperature sensors and fan speed of the router, shown at the bottom of the net box. The URL
-# must return JSON: {"sensors": [{"name": "cpu_thermal", "c": 54.3, "crit": 110}], "fan_pct": 31}
-# (crit may be null). Polled every slow_interval. Set url = "" to hide the section.
+# Temperature sensors and fan speed of the router, shown at the bottom of the net box, and its
+# WireGuard peers for the wireguard box. The URL must return JSON:
+# {"sensors": [{"name": "cpu_thermal", "c": 54.3, "crit": 110}], "fan_pct": 31, "wireguard": {...}}
+# (crit may be null; "wireguard" is the output of deploy/router/jellydash-wireguard). Polled every
+# slow_interval. Set url = "" to hide both. Shown on the page without any user:password@ or query
+# string, so a credential in the URL never reaches a browser.
 url = "https://192.0.2.1/cgi-bin/temps"
 verify_tls = false        # routers serve a self-signed certificate
 timeout = 4.0
@@ -77,11 +84,14 @@ show_kernel_threads = false
 passwd_file = "/host/etc/passwd"
 
 [docker]
-socket = "/var/run/docker.sock"     # used for `docker = ...` services and for [tailscale] container
+socket = "/var/run/docker.sock"     # used for `docker = ...` services and the alerts' app list
 
-[tailscale]
-# Tailscale runs as a TrueNAS app, so its status is read inside that container (a glob works).
-container = "ix-tailscale-*"
+[wireguard]
+# WireGuard runs on the router, which reports its peers in the [router] url JSON under a
+# "wireguard" key (deploy/router/jellydash-wireguard). No key of any kind is sent, only names,
+# tunnel addresses, endpoints, handshake times and traffic. Visitors from these subnets are
+# labelled as coming over WireGuard even when no peer matches.
+subnets = ["192.0.2.0/24"]
 
 # Critical temperatures. When a sensor reaches its limit the dashboard records one alert with
 # what the NAS was doing at that moment: the apps and host processes using CPU and the disks
@@ -125,8 +135,8 @@ version_url = "http://127.0.0.1:30053/config"
 version_key = "version"
 
 [[services]]
-name = "Tailscale"
-docker = "ix-tailscale-*"
+name = "Nginx Proxy Manager"
+docker = "ix-nginx-proxy-manager-*"
 
 # Actions: optional buttons in the top bar that run a command inside the container and stream
 # its output into a dialog. None by default: TrueNAS updates itself and its apps from its own UI.

@@ -5,7 +5,6 @@ import http.client
 import json
 import os
 import socket
-import struct
 from urllib.parse import quote
 
 DEFAULT_SOCKET = '/var/run/docker.sock'
@@ -56,7 +55,7 @@ class DockerClient:
         return containers if status == 200 and isinstance(containers, list) else []
 
     def resolve(self, name):
-        """Turn a container name or a glob such as 'ix-tailscale-*' into an existing container name."""
+        """Turn a container name or a glob such as 'ix-jellyfin-*' into an existing container name."""
         if not any(character in name for character in '*?['):
             return name
         status, containers = self._json('GET', '/containers/json?all=1')
@@ -75,28 +74,3 @@ class DockerClient:
             return None
         status, document = self._json('GET', f'/containers/{quote(resolved, safe="")}/json')
         return document if status == 200 and isinstance(document, dict) else None
-
-    def exec(self, name, command, timeout=8.0):
-        """Run a command inside a container; return (exit_code, stdout, stderr)."""
-        resolved = self.resolve(name)
-        if not resolved:
-            raise OSError(f'no container matches {name}')
-        status, created = self._json('POST', f'/containers/{quote(resolved, safe="")}/exec',
-                                     {'AttachStdout': True, 'AttachStderr': True, 'Tty': False, 'Cmd': list(command)})
-        if status != 201 or not isinstance(created, dict) or not created.get('Id'):
-            message = created.get('message') if isinstance(created, dict) else None
-            raise OSError(f'docker exec in {resolved} refused: {message or f"HTTP {status}"}')
-        exec_id = created['Id']
-        status, raw = self._request('POST', f'/exec/{exec_id}/start', {'Detach': False, 'Tty': False}, timeout)
-        if status != 200:
-            raise OSError(f'docker exec in {resolved} failed to start: HTTP {status}')
-        streams = {1: bytearray(), 2: bytearray()}
-        offset = 0
-        # Without a TTY the output is multiplexed: an 8-byte header (stream, 3 x zero, length) per chunk.
-        while offset + 8 <= len(raw):
-            stream, length = raw[offset], struct.unpack('>I', raw[offset + 4:offset + 8])[0]
-            streams.setdefault(stream, bytearray()).extend(raw[offset + 8:offset + 8 + length])
-            offset += 8 + length
-        _, state = self._json('GET', f'/exec/{exec_id}/json')
-        exit_code = state.get('ExitCode') if isinstance(state, dict) else None
-        return exit_code, streams[1].decode('utf-8', errors='replace'), streams[2].decode('utf-8', errors='replace')

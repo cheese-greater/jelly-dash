@@ -70,17 +70,6 @@ function fmtNumber(value, decimals = 2, suffix = '') {
 	return `${Number(value).toFixed(decimals)}${suffix}`;
 }
 
-function fmtAgo(isoString) {
-	if (!isoString || isoString.startsWith('0001-')) return 'never';
-	const then = Date.parse(isoString);
-	if (Number.isNaN(then)) return '--';
-	const seconds = Math.max(0, (Date.now() - then) / 1000);
-	if (seconds < 90) return 'just now';
-	if (seconds < 3600) return `${Math.round(seconds / 60)}m ago`;
-	if (seconds < 86400) return `${Math.round(seconds / 3600)}h ago`;
-	return `${Math.round(seconds / 86400)}d ago`;
-}
-
 function levelClass(percent, warn = 70, bad = 90) {
 	if (percent === null || percent === undefined) return 'c-comment';
 	if (percent >= bad) return 'c-red';
@@ -413,7 +402,7 @@ function renderPower(data) {
 }
 
 function kindTag(kind) {
-	const variant = { wifi: 'info', ethernet: 'ok', tailscale: 'dim', bridge: 'dim', virtual: 'dim' }[kind] || 'dim';
+	const variant = { wifi: 'info', ethernet: 'ok', wireguard: 'dim', bridge: 'dim', virtual: 'dim' }[kind] || 'dim';
 	return tag(kind, variant);
 }
 
@@ -539,47 +528,52 @@ function renderNas(data) {
 	}).join('') || '<div class="c-comment">no alerts</div>';
 }
 
-function renderTailscale(data) {
-	const tailscale = data.tailscale || {};
+function fmtHandshake(epochSeconds) {
+	if (!epochSeconds) return 'never';
+	return `${fmtDuration(Math.max(0, serverNow() - epochSeconds))} ago`;
+}
+
+/* WireGuard on the router: its interfaces and peers, plus how the person viewing reached the page. */
+function renderWireguard(data) {
+	const router = data.router || {};
+	const wireguard = router.wireguard || {};
 	const viewer = data.viewer || {};
-	if (!tailscale.available) {
-		byId('ts-right').innerHTML = `<span class="c-red">${esc(tailscale.state || 'unavailable')}</span>`;
-		byId('ts-kv').innerHTML = kvHtml([['error', `<span class="c-red">${esc(tailscale.error || 'tailscale status failed')}</span>`]]);
-		byId('ts-health').innerHTML = '';
-		byId('ts-peers').innerHTML = '';
-		byId('ts-viewer').innerHTML = renderViewer(viewer);
+	byId('box-wireguard').hidden = !router.enabled;
+	byId('wg-viewer').innerHTML = renderViewer(viewer);
+	if (!router.available || !wireguard.available) {
+		const reason = !router.available
+			? `router unreachable: ${router.error || 'no answer'}`
+			: 'the router endpoint reports no wireguard object (deploy/router/jellydash-wireguard)';
+		byId('wg-right').innerHTML = '<span class="c-red">unavailable</span>';
+		byId('wg-kv').innerHTML = kvHtml([['error', `<span class="c-red">${esc(reason)}</span>`]]);
+		byId('wg-peers').innerHTML = '';
 		return;
 	}
-	const running = tailscale.state === 'Running';
-	byId('ts-right').innerHTML = `<span class="${running ? 'c-green' : 'c-red'}">${esc(tailscale.state)}</span> <span class="c-comment">│ ${tailscale.peers_online}/${tailscale.peers_total} peers online</span>`;
-	byId('ts-kv').innerHTML = kvHtml([
-		['node', `<b>${esc(tailscale.dns_name || tailscale.hostname || '--')}</b>`],
-		['ips', esc(ipv4Only(tailscale.ips).join('  '))],
-		tailscale.tailnet ? ['tailnet', esc(tailscale.tailnet), 'wide-only'] : null,
-		['version', esc(tailscale.version || '--'), 'wide-only']
-	]);
-	byId('ts-health').innerHTML = (tailscale.health || []).map((message) => `<div class="health">${esc(message)}</div>`).join('');
-	byId('ts-viewer').innerHTML = renderViewer(viewer);
-	byId('ts-peers').innerHTML = (tailscale.peers || []).map((peer) => {
-		const path = peer.online ? (peer.direct ? `<span class="c-green">direct</span><span class="wide-only"> ${esc(isIpv4(peer.cur_addr) ? peer.cur_addr : '')}</span>` : `<span class="c-yellow">relay</span> ${esc(peer.relay || '')}`) : `<span class="c-comment">last seen ${fmtAgo(peer.last_seen)}</span>`;
+	byId('wg-right').innerHTML = `<span class="${wireguard.peers_online ? 'c-green' : 'c-comment'}">${wireguard.peers_online}/${wireguard.peers_total} peers active</span>`;
+	byId('wg-kv').innerHTML = kvHtml((wireguard.interfaces || []).map((entry) => [
+		'interface', `<b>${esc(entry.name)}</b>${entry.listen_port ? ` <span class="c-comment">udp ${entry.listen_port}</span>` : ''}`
+	]));
+	byId('wg-peers').innerHTML = (wireguard.peers || []).map((peer) => {
+		const handshake = `<span class="${peer.online ? 'c-green' : 'c-comment'}">${esc(fmtHandshake(peer.handshake_at))}</span>`;
+		const traffic = peer.rx_bytes || peer.tx_bytes ? ` · rx ${fmtBytes(peer.rx_bytes)} tx ${fmtBytes(peer.tx_bytes)}` : '';
 		return `<div class="row">
 			<span>${statusDot(peer.online ? 'ok' : 'dim')}</span>
-			<div class="main"><span class="name">${esc(peer.hostname)}</span><span class="meta wide-only">${esc(peer.os || '')}</span>${peer.exit_node ? tag('exit node', 'warn') : ''}${peer.exit_node_option && !peer.exit_node ? tag('exit', 'dim') : ''}<span class="right">${path}</span></div>
-			<div class="sub wide-only">${esc(ipv4Only(peer.ips)[0] || '')}${peer.online && (peer.rx_bytes || peer.tx_bytes) ? ` · ▼ ${fmtBytes(peer.rx_bytes)} ▲ ${fmtBytes(peer.tx_bytes)}` : ''}</div>
+			<div class="main"><span class="name">${esc(peer.name)}</span><span class="meta wide-only">${esc(peer.interface)}</span><span class="right">${handshake}</span></div>
+			<div class="sub wide-only">${esc(ipv4Only(peer.allowed_ips).join('  '))}${peer.endpoint ? ` · from ${esc(peer.endpoint)}` : ''}${traffic}</div>
 		</div>`;
-	}).join('');
+	}).join('') || '<div class="c-comment">no peers configured</div>';
 }
 
 function renderViewer(viewer) {
 	if (!viewer || !viewer.ip) return '';
-	const who = viewer.name || viewer.login ? `<b>${esc(viewer.name || viewer.login)}</b> ` : '';
+	const proxy = viewer.proxied ? ' through nginx' : '';
 	if (viewer.peer) {
-		const path = viewer.peer.direct ? `<span class="c-green">direct</span>${isIpv4(viewer.peer.cur_addr) ? ' via ' + esc(viewer.peer.cur_addr) : ''}` : `<span class="c-yellow">relayed</span>${viewer.peer.relay ? ' via DERP ' + esc(viewer.peer.relay) : ''}`;
-		return `you: ${who}from <b>${esc(viewer.peer.hostname)}</b> (${esc(viewer.peer.os || '?')}) over tailscale, ${path}`;
+		return `you: <b>${esc(viewer.peer.name)}</b> over wireguard (${esc(viewer.peer.interface)})${proxy}, last handshake ${esc(fmtHandshake(viewer.peer.handshake_at))}`;
 	}
-	const origin = isIpv4(viewer.ip) ? ` from ${esc(viewer.ip)}` : '';
-	if (viewer.via === 'tailscale') return `you: ${who}over tailscale${origin}`;
-	return `you: ${who}on the LAN${origin}`;
+	const origin = ` from ${esc(viewer.ip)}`;
+	if (viewer.via === 'wireguard') return `you: over wireguard${origin}${proxy}`;
+	if (viewer.via === 'internet') return `you: <span class="c-yellow">from the internet</span>${origin}${proxy}`;
+	return `you: on the LAN${origin}${proxy}`;
 }
 
 function renderServices(data) {
@@ -1220,7 +1214,7 @@ function render(data) {
 	renderAlerts(data);
 	renderNetwork(data);
 	renderRouter(data);
-	renderTailscale(data);
+	renderWireguard(data);
 	renderServices(data);
 	renderZfs(data);
 	renderDisks(data);

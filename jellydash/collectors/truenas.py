@@ -14,6 +14,7 @@ import time
 from datetime import datetime
 from urllib.parse import urlsplit
 
+from ..util import redact_url
 from ..websocket import WebSocket
 
 RETRY_AFTER_FAILURE_SECONDS = 30
@@ -79,7 +80,7 @@ class TrueNASClient:
         except RpcError as error:
             self._fail(f'login failed: {error}', RETRY_AFTER_REJECTED_KEY_SECONDS)
         except (OSError, ValueError) as error:
-            self._fail(f'{self.url}: {getattr(error, "strerror", None) or error}')
+            self._fail(f'{redact_url(self.url)}: {getattr(error, "strerror", None) or error}')
         if not accepted:
             self._fail('API key rejected (wrong, expired or revoked): create a new one in the TrueNAS UI',
                        RETRY_AFTER_REJECTED_KEY_SECONDS)
@@ -95,7 +96,7 @@ class TrueNASClient:
             try:
                 return self._exchange(method, list(params))
             except (OSError, ValueError) as error:
-                self._fail(f'{self.url}: {getattr(error, "strerror", None) or error}')
+                self._fail(f'{redact_url(self.url)}: {getattr(error, "strerror", None) or error}')
 
 
 def _epoch_seconds(value):
@@ -267,7 +268,7 @@ class TrueNASCollector:
         self._datasets_problem = None
 
     def collect(self, disk_names=()):
-        result = {'available': False, 'error': None, 'problems': [], 'url': self.url,
+        result = {'available': False, 'error': None, 'problems': [], 'url': redact_url(self.url),
                   'version': None, 'product': None, 'pools': [], 'alerts': [], 'temperatures': {}}
         if not self.api_key:
             result['error'] = 'no API key: set truenas.api_key in the config or JELLYDASH_TRUENAS_API_KEY'

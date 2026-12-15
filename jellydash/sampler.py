@@ -16,7 +16,6 @@ from .collectors.processes import ProcessCollector
 from .collectors.router import RouterCollector
 from .collectors.services import ServiceCollector
 from .collectors.system import SystemCollector
-from .collectors.tailscale import collect_tailscale
 from .collectors.truenas import TrueNASCollector
 from .collectors.zfs import ArcCollector
 from .docker_api import DockerClient
@@ -42,10 +41,9 @@ class Sampler:
         self.router = RouterCollector(config['router'])
         self.truenas = TrueNASCollector(config['truenas'])
         self.alerts = TemperatureAlerts(config['alerts'], self.docker)
-        self.tailscale_container = str(config['tailscale'].get('container') or '')
         self._lock = threading.Lock()
         self._data = {'host': {}, 'cpu': {}, 'mem': {}, 'gpu': {}, 'power': {}, 'network': {}, 'disks': {},
-                      'processes': {}, 'tailscale': {}, 'services': [], 'router': {}, 'truenas': {}, 'zfs': {},
+                      'processes': {}, 'services': [], 'router': {}, 'truenas': {}, 'zfs': {},
                       'errors': {},
                       'sampled_at': None}
         self._history = {
@@ -81,18 +79,11 @@ class Sampler:
                         'history_points': self._history_points}
         return data
 
-    def tailscale_status(self):
-        with self._lock:
-            return self._data.get('tailscale') or {}
-
     def _run(self, name, function, *arguments):
         try:
             return function(*arguments), None
         except Exception as error:  # noqa: BLE001 - a broken collector must never kill the loop
             return None, f'{type(error).__name__}: {error}\n{traceback.format_exc(limit=2)}'
-
-    def _tailscale(self):
-        return collect_tailscale(self.tailscale_container, self.docker)
 
     def _fast_loop(self):
         while not self._stop.is_set():
@@ -161,7 +152,7 @@ class Sampler:
             errors = {}
             with self._lock:
                 device_names = list(((self._data.get('disks') or {}).get('devices') or {}).keys())
-            for name, function in (('tailscale', self._tailscale), ('services', self.services.collect),
+            for name, function in (('services', self.services.collect),
                                    ('router', self.router.collect),
                                    ('truenas', lambda: self.truenas.collect(device_names))):
                 value, error = self._run(name, function)

@@ -49,8 +49,8 @@ class NetworkCollector:
                 continue
             base = f'/sys/class/net/{name}'
             is_wifi = os.path.isdir(f'{base}/wireless') or name in wireless
-            if name.startswith('tailscale'):
-                kind = 'tailscale'
+            if name.startswith('wg'):
+                kind = 'wireguard'
             elif is_wifi:
                 kind = 'wifi'
             elif os.path.isdir(f'{base}/bridge'):
@@ -79,7 +79,7 @@ class NetworkCollector:
             })
         self._rates.forget_missing(live_keys)
         if primary not in [interface['name'] for interface in interfaces] and interfaces:
-            primary = next((interface['name'] for interface in interfaces if interface['up'] and interface['kind'] != 'tailscale'),
+            primary = next((interface['name'] for interface in interfaces if interface['up'] and interface['kind'] != 'wireguard'),
                            interfaces[0]['name'])
         return {'primary': primary, 'interfaces': interfaces}
 

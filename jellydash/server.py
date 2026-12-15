@@ -1,5 +1,6 @@
 """Tiny threaded HTTP server: static dashboard plus a JSON status endpoint."""
 
+import ipaddress
 import json
 import mimetypes
 import os
@@ -11,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import __version__
 from .actions import ActionManager
-from .collectors.tailscale import find_peer_by_ip
+from .collectors.router import find_wireguard_peer
 from .config import load_config
 from .sampler import Sampler
 
@@ -20,27 +21,26 @@ ROOT_FILES = {'/manifest.webmanifest': 'manifest.webmanifest', '/sw.js': 'sw.js'
 mimetypes.add_type('application/manifest+json', '.webmanifest')
 
 
-def _client_ip(handler):
-    forwarded = handler.headers.get('X-Forwarded-For', '')
-    if forwarded:
-        return forwarded.split(',')[0].strip()
-    address = handler.client_address[0]
-    if address.startswith('::ffff:'):
-        address = address[7:]
-    return address
+def _networks(entries):
+    networks = []
+    for entry in entries or []:
+        try:
+            networks.append(ipaddress.ip_network(str(entry).strip(), strict=False))
+        except ValueError:
+            print(f'ignoring bad network {entry!r} in config', file=sys.stderr)
+    return networks
 
 
-def _is_tailscale_ip(address):
-    if address.startswith('fd7a:115c:a1e0'):
-        return True
-    parts = address.split('.')
-    if len(parts) != 4:
-        return False
+def _parse_address(text):
     try:
-        first, second = int(parts[0]), int(parts[1])
+        address = ipaddress.ip_address(str(text).strip())
     except ValueError:
-        return False
-    return first == 100 and 64 <= second <= 127
+        return None
+    return getattr(address, 'ipv4_mapped', None) or address
+
+
+def _in_any(address, networks):
+    return address is not None and any(address in network for network in networks)
 
 
 class DashboardHandler(BaseHTTPRequestHandler):
@@ -49,6 +49,22 @@ class DashboardHandler(BaseHTTPRequestHandler):
     actions = None
     verbose = False
     base_path = ''
+    trusted_proxies = []
+    wireguard_subnets = []
+
+    def _client_address(self):
+        """Return (address, proxied). A reverse proxy's forwarding headers are believed only when the
+        connection comes from one of server.trusted_proxies; anyone else could send them forged."""
+        peer = _parse_address(self.client_address[0])
+        if not _in_any(peer, self.trusted_proxies):
+            return peer, False
+        # X-Real-IP is the address the proxy itself saw. In X-Forwarded-For only the last entry
+        # was added by the proxy; earlier ones come from the client and prove nothing.
+        forwarded = _parse_address(self.headers.get('X-Real-IP', ''))
+        if forwarded is None:
+            chain = [part for part in self.headers.get('X-Forwarded-For', '').split(',') if part.strip()]
+            forwarded = _parse_address(chain[-1]) if chain else None
+        return (forwarded, True) if forwarded is not None else (peer, False)
 
     def _route(self):
         """Return (path, parts) with the configured base path stripped, or (None, parts) when a
@@ -211,14 +227,18 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def _status(self):
         data = self.sampler.snapshot()
         data['actions'] = self.actions.status()
-        ip_address = _client_ip(self)
-        viewer = {'ip': ip_address, 'via': 'tailscale' if _is_tailscale_ip(ip_address) else 'lan',
-                  'login': self.headers.get('Tailscale-User-Login'),
-                  'name': self.headers.get('Tailscale-User-Name'), 'peer': None}
-        peer = find_peer_by_ip(data.get('tailscale'), ip_address)
+        address, proxied = self._client_address()
+        ip_address = str(address) if address is not None else ''
+        peer = find_wireguard_peer(data.get('router'), ip_address)
+        if peer or _in_any(address, self.wireguard_subnets):
+            via = 'wireguard'
+        elif address is not None and (address.is_private or address.is_loopback):
+            via = 'lan'
+        else:
+            via = 'internet'
+        viewer = {'ip': ip_address, 'via': via, 'proxied': proxied, 'peer': None}
         if peer:
-            viewer['via'] = 'tailscale'
-            viewer['peer'] = {key: peer.get(key) for key in ('hostname', 'os', 'direct', 'cur_addr', 'relay', 'dns_name')}
+            viewer['peer'] = {key: peer.get(key) for key in ('name', 'interface', 'endpoint', 'handshake_at')}
         data['viewer'] = viewer
         return data
 
@@ -280,6 +300,8 @@ def main():
     if base_path and not base_path.startswith('/'):
         base_path = '/' + base_path
     DashboardHandler.base_path = base_path
+    DashboardHandler.trusted_proxies = _networks(config['server'].get('trusted_proxies'))
+    DashboardHandler.wireguard_subnets = _networks(config['wireguard'].get('subnets'))
     bind = os.environ.get('JELLYDASH_BIND', config['server']['bind'])
     port = int(os.environ.get('JELLYDASH_PORT', config['server']['port']))
     server = ThreadingHTTPServer((bind, port), DashboardHandler)
