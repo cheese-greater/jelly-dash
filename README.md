@@ -111,6 +111,23 @@ and set `base_path = "/jellydash"` under `[server]`; the bare LAN URL keeps work
 Over plain `http://<nas>:8585` the page works exactly the same in a tab, but there is no
 install prompt and no offline shell, since neither is allowed on an insecure origin.
 
+### Android TV
+
+A TV with no Google account cannot install the PWA, and its launcher only shows apps with a
+Leanback banner. `tv/` is a small WebView wrapper APK that shows the dashboard full screen with
+its own home screen tile. It needs the Android SDK and a JDK with `javac`; no Gradle.
+
+```sh
+# set JELLYDASH_TV_URL in deploy/site.env (or pass the URL as an argument), then:
+./tv/build.sh
+adb connect <tv-ip>:5555
+adb -s <tv-ip>:5555 install -r tv/build/jellydash-tv.apk
+```
+
+On the remote, Back goes back a page (or exits), and Menu reloads. The screen stays on while the
+app is open. If the NAS is unreachable it shows the error and retries every 10 seconds.
+Uninstall with `adb uninstall lan.jellydash.tv`.
+
 ## Configuration
 
 See [config.example.toml](config.example.toml); every key has a comment. The things most
@@ -175,3 +192,4 @@ the page still renders.
 - `jellydash/static/`: the page (`index.html`, `style.css`, `app.js`); no dependencies
 - `deploy/truenas/`: the Custom App YAML, the installer that runs on the NAS and the push script
 - `deploy/router/`: the WireGuard status script that runs on the router
+- `tv/`: the Android TV wrapper APK (manifest, one activity, icons, `build.sh`)
