@@ -1244,22 +1244,111 @@ function setupActions() {
 	dialog.addEventListener('close', () => { closeActionStream(); actionState.current = null; if (state.data) renderActions(state.data); });
 }
 
+/* ---------- loading placeholders ---------- */
+
+/* Placeholders shaped like each box's content, so a box that is still loading keeps its size and
+   layout instead of opening empty and jumping when the data lands. */
+function skeleton(width) {
+	return `<span class="skeleton" style="width: ${width}"></span>`;
+}
+
+function skeletonRows(count, withUsage = false) {
+	return Array.from({ length: count }, (_, index) => `<div class="row skeleton-row">
+		<span><span class="skeleton dot"></span></span>
+		<div class="main">${skeleton(`${26 + (index * 17) % 22}%`)}${skeleton('3.5em')}<span class="right">${skeleton('5em')}</span></div>
+		${withUsage ? '<div class="usage"><span class="skeleton bar-line tall"></span></div>' : ''}
+		<div class="sub">${skeleton(`${58 - (index * 11) % 24}%`)}</div>
+	</div>`).join('');
+}
+
+function skeletonCores(count) {
+	return Array.from({ length: count }, () =>
+		`<div class="core"><span class="label">${skeleton('18px')}</span><span class="skeleton bar-line"></span><span class="pct">${skeleton('28px')}</span></div>`
+	).join('');
+}
+
+function skeletonMeters(count) {
+	return Array.from({ length: count }, () =>
+		`<div class="meter"><span class="label">${skeleton('40px')}</span><span class="skeleton bar-line"></span><span class="value">${skeleton('60px')}</span></div>`
+	).join('');
+}
+
+function skeletonKv(count) {
+	return Array.from({ length: count }, (_, index) =>
+		`<span class="k">${skeleton('4.5em')}</span><span class="v">${skeleton(`${40 + (index * 19) % 30}%`)}</span>`
+	).join('');
+}
+
+function skeletonTableRows(count, columns) {
+	return Array.from({ length: count }, () =>
+		`<tr class="skeleton-row"><td colspan="${columns}">${skeleton('100%')}</td></tr>`
+	).join('');
+}
+
+/* Every box, the server loop that fills it (meta.ready says whether that loop has run once), the
+   functions that draw it, and its placeholders by selector. In the order the boxes are drawn. */
+const SECTIONS = [
+	{ box: 'box-cpu', right: 'cpu-right', loop: 'fast', renderers: [renderCpu, renderGpu],
+		placeholders: { '#cpu-cores': skeletonCores(6), '#cpu-kv': skeletonKv(2) } },
+	{ box: 'box-mem', right: 'mem-right', loop: 'fast', renderers: [renderMem],
+		placeholders: { '#mem-meters': skeletonMeters(3), '#mem-kv': skeletonKv(2) } },
+	{ box: 'box-power', right: 'power-right', loop: 'fast', renderers: [renderPower],
+		placeholders: { '#power-source': skeleton('45%'), '#power-battery': skeletonMeters(2) } },
+	{ box: 'box-nas', right: 'nas-right', loop: 'slow', renderers: [renderNas],
+		placeholders: { '#nas-status': skeleton('45%'), '#nas-kv': skeletonKv(2), '#nas-alerts': skeletonRows(1) } },
+	{ box: 'box-alerts', right: 'alerts-right', loop: 'fast', renderers: [renderAlerts],
+		placeholders: { '#alerts-list': skeletonRows(2) } },
+	{ box: 'box-net', right: 'net-right', loop: 'fast', renderers: [renderNetwork, renderRouter],
+		placeholders: { '#net-primary': skeletonRows(1), '#net-list': skeletonRows(2) } },
+	{ box: 'box-wireguard', right: 'wg-right', loop: 'slow', renderers: [renderWireguard],
+		placeholders: { '#wg-kv': skeletonKv(1), '#wg-viewer': skeleton('50%'), '#wg-peers': skeletonRows(3) } },
+	{ box: 'box-services', right: 'services-right', loop: 'slow', renderers: [renderServices],
+		placeholders: { '#services-list': skeletonRows(3) } },
+	{ box: 'box-updates', right: 'updates-right', loop: 'slow', renderers: [renderUpdates],
+		placeholders: { '#updates-list': skeletonRows(3) } },
+	{ box: 'box-zfs', right: 'zfs-right', loop: 'slow', renderers: [renderZfs],
+		placeholders: { '#zfs-pools': skeletonRows(2, true) } },
+	{ box: 'box-disks', right: 'disks-right', loop: 'fast', renderers: [renderDisks],
+		placeholders: { '#disks-list': skeletonRows(4) } },
+	{ box: 'box-proc', right: 'proc-right', loop: 'fast', renderers: [renderProcesses],
+		placeholders: { '#proc-table tbody': skeletonTableRows(10, 7) } }
+];
+
+function showSectionLoading(section) {
+	const box = byId(section.box);
+	if (box.classList.contains('loading')) return;
+	box.classList.add('loading');
+	byId(section.right).innerHTML = '<span class="spinner" aria-hidden="true"></span><span class="c-comment">loading</span>';
+	for (const [selector, html] of Object.entries(section.placeholders)) {
+		document.querySelector(selector).innerHTML = html;
+	}
+}
+
+/* The whole page: the splash covers everything until the first answer from the server. */
+function hideSplash() {
+	const splash = byId('splash');
+	if (splash.classList.contains('done')) return;
+	splash.classList.add('done');
+	setTimeout(() => { splash.hidden = true; }, 350);
+}
+
+function showSplashError(message) {
+	const text = byId('splash-text');
+	text.textContent = `cannot reach the server: ${message} · retrying`;
+	text.classList.add('bad');
+}
+
 function render(data) {
+	const ready = data.meta.ready;
 	renderHeader(data);
-	renderCpu(data);
-	renderGpu(data);
-	renderMem(data);
-	renderPower(data);
-	renderNas(data);
-	renderAlerts(data);
-	renderNetwork(data);
-	renderRouter(data);
-	renderWireguard(data);
-	renderServices(data);
-	renderUpdates(data);
-	renderZfs(data);
-	renderDisks(data);
-	renderProcesses(data);
+	for (const section of SECTIONS) {
+		if (!ready[section.loop]) {
+			showSectionLoading(section);
+			continue;
+		}
+		byId(section.box).classList.remove('loading');
+		section.renderers.forEach((renderer) => renderer(data));
+	}
 	renderErrors(data);
 	renderActions(data);
 }
@@ -1293,13 +1382,17 @@ async function poll() {
 		state.failures = 0;
 		state.intervalMs = Math.max(1000, (data.meta.interval || 2) * 1000);
 		render(data);
+		hideSplash();
 		setBadge('LIVE', 'ok', `updated ${new Date().toLocaleTimeString()}`);
 	} catch (error) {
 		state.failures += 1;
 		const age = state.lastSuccess ? fmtDuration((Date.now() - state.lastSuccess) / 1000) : 'never';
 		const reason = error.name === 'AbortError' ? 'request timed out after 8s' : error.message;
 		setBadge(state.failures > 2 ? 'DISCONNECTED' : 'STALE', 'bad', `${reason} (${state.failures}x); last update ${age} ago`);
-		if (!state.data) byId('hostline').textContent = `cannot reach the server: ${error.message}`;
+		if (!state.data) {
+			byId('hostline').textContent = `cannot reach the server: ${error.message}`;
+			showSplashError(reason);
+		}
 	} finally {
 		clearTimeout(timeout);
 		state.inflight = false;
@@ -1340,6 +1433,7 @@ function setupInstall() {
 }
 
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { poll(); schedule(); } });
+SECTIONS.forEach(showSectionLoading);
 setupInstall();
 setupActions();
 poll().then(schedule);

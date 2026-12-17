@@ -61,6 +61,8 @@ class Sampler:
             'battery': deque(maxlen=history_points)
         }
         self._history_points = history_points
+        # Whether each loop has finished a pass, so the page can tell "not collected yet" from "empty".
+        self._ready = {'fast': False, 'slow': False}
         self._stop = threading.Event()
 
     def start(self):
@@ -75,10 +77,11 @@ class Sampler:
             data = copy.deepcopy(self._data)
             history = {key: list(value) for key, value in self._history.items() if key != 'cores'}
             history['cores'] = [list(core) for core in self._history['cores']]
+            ready = dict(self._ready)
         data['history'] = history
         data['alerts'] = self.alerts.summary()
         data['meta'] = {'now': time.time(), 'interval': self.interval, 'version': __version__,
-                        'history_points': self._history_points}
+                        'history_points': self._history_points, 'ready': ready}
         return data
 
     def _run(self, name, function, *arguments):
@@ -111,6 +114,7 @@ class Sampler:
                 self._data['errors'].update(errors)
                 self._data['sampled_at'] = time.time()
                 self._append_history(results)
+                self._ready['fast'] = True
                 router = self._data.get('router') or {}
             _, alerts_error = self._run('alerts', self.alerts.observe, results.get('cpu') or {},
                                         results.get('mem') or {}, results.get('disks') or {}, router,
@@ -185,5 +189,6 @@ class Sampler:
                     if name in results or (name == 'smart' and smart is not None):
                         del self._data['errors'][name]
                 self._data['errors'].update(errors)
+                self._ready['slow'] = True
             elapsed = time.monotonic() - started
             self._stop.wait(max(self.slow_interval - elapsed, 1.0))

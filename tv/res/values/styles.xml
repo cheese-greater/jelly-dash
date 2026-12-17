@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+	<!-- The window starts in the dashboard's background colour, so launching never flashes black. -->
+	<style name="AppTheme" parent="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
+		<item name="android:windowBackground">@color/background</item>
+	</style>
+	<color name="background">#282a36</color>
+</resources>

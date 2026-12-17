@@ -2,10 +2,15 @@ package tv.jellydash;
 
 import android.app.Activity;
 import android.graphics.Bitmap;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -15,6 +20,8 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 
 /**
@@ -22,10 +29,12 @@ import android.widget.TextView;
  * The address comes from res/values/config.xml, which build.sh writes from JELLYDASH_TV_URL.
  */
 public class MainActivity extends Activity {
+	private static final int BACKGROUND_COLOR = Color.parseColor("#282a36");
 	private static final long RETRY_DELAY_MILLISECONDS = 10000;
 
 	private final Handler retryHandler = new Handler(Looper.getMainLooper());
 	private TextView errorOverlay;
+	private View loadingSplash;
 	private boolean mainFrameFailed;
 	private String startUrl;
 	private WebView webView;
@@ -45,7 +54,7 @@ public class MainActivity extends Activity {
 		startUrl = getString(R.string.start_url);
 
 		webView = new WebView(this);
-		webView.setBackgroundColor(Color.parseColor("#282a36"));
+		webView.setBackgroundColor(BACKGROUND_COLOR);
 		webView.setFocusable(true);
 		webView.setFocusableInTouchMode(true);
 
@@ -72,6 +81,8 @@ public class MainActivity extends Activity {
 			public void onPageFinished(WebView view, String url) {
 				if (!mainFrameFailed) {
 					errorOverlay.setVisibility(View.GONE);
+					// The page has its own splash from here until the dashboard has data.
+					loadingSplash.setVisibility(View.GONE);
 				}
 			}
 
@@ -90,7 +101,7 @@ public class MainActivity extends Activity {
 		});
 
 		errorOverlay = new TextView(this);
-		errorOverlay.setBackgroundColor(Color.parseColor("#282a36"));
+		errorOverlay.setBackgroundColor(BACKGROUND_COLOR);
 		errorOverlay.setGravity(Gravity.CENTER);
 		errorOverlay.setTextColor(Color.parseColor("#f8f8f2"));
 		errorOverlay.setTextSize(22);
@@ -99,12 +110,40 @@ public class MainActivity extends Activity {
 		FrameLayout root = new FrameLayout(this);
 		FrameLayout.LayoutParams fill = new FrameLayout.LayoutParams(
 			ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+		loadingSplash = createLoadingSplash();
 		root.addView(webView, fill);
+		root.addView(loadingSplash, fill);
 		root.addView(errorOverlay, fill);
 		setContentView(root);
 
 		webView.loadUrl(startUrl);
 		webView.requestFocus();
+	}
+
+	/** The same brand and sliding bar as the page's splash, so the hand-over to the page is seamless. */
+	private View createLoadingSplash() {
+		SpannableString brand = new SpannableString("jellydash");
+		brand.setSpan(new ForegroundColorSpan(Color.parseColor("#ff79c6")), 0, 5, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+		brand.setSpan(new ForegroundColorSpan(Color.parseColor("#bd93f9")), 5, 9, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+		TextView brandText = new TextView(this);
+		brandText.setText(brand);
+		brandText.setTextSize(34);
+		brandText.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
+
+		ProgressBar progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+		progressBar.setIndeterminate(true);
+		progressBar.setIndeterminateTintList(ColorStateList.valueOf(Color.parseColor("#bd93f9")));
+		float density = getResources().getDisplayMetrics().density;
+		LinearLayout.LayoutParams progressSize = new LinearLayout.LayoutParams((int) (240 * density), (int) (4 * density));
+		progressSize.topMargin = (int) (18 * density);
+
+		LinearLayout splash = new LinearLayout(this);
+		splash.setOrientation(LinearLayout.VERTICAL);
+		splash.setGravity(Gravity.CENTER);
+		splash.setBackgroundColor(BACKGROUND_COLOR);
+		splash.addView(brandText);
+		splash.addView(progressBar, progressSize);
+		return splash;
 	}
 
 	@Override
