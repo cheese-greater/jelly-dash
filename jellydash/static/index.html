@@ -14,7 +14,22 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/svg+xml" href="static/icon.svg">
 <link rel="apple-touch-icon" href="static/apple-touch-icon.png">
-<link rel="stylesheet" href="static/style.css">
+<style>
+/* The whole-page splash, inline so it paints with the HTML alone, before style.css arrives. It
+   covers the page until the first answer from the server, so the page never opens on empty boxes. */
+html, body { margin: 0; background: #282a36; }
+.splash { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: #282a36; font-family: ui-monospace, 'JetBrains Mono', 'Fira Code', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace; font-size: 13px; line-height: 1.45; transition: opacity 0.3s ease; }
+.splash.done { opacity: 0; pointer-events: none; }
+.splash[hidden] { display: none; }
+.splash-brand { font-size: 34px; font-weight: 700; color: #ff79c6; letter-spacing: 1px; }
+.splash-brand span { color: #bd93f9; }
+.splash-progress { position: relative; width: 240px; height: 4px; border-radius: 2px; background: #44475a; overflow: hidden; }
+.splash-progress > i { position: absolute; top: 0; bottom: 0; width: 35%; border-radius: 2px; background: #bd93f9; animation: splash-slide 1.2s ease-in-out infinite; }
+.splash-text { min-height: 1.45em; max-width: min(80vw, 640px); text-align: center; color: #6272a4; overflow-wrap: anywhere; }
+.splash-text.bad { color: #ff5555; }
+@keyframes splash-slide { 0% { left: -35%; } 100% { left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .splash-progress > i { animation: none; left: 0; width: 100%; opacity: 0.5; } }
+</style>
 </head>
 <body>
 <div class="splash" id="splash" role="status" aria-live="polite">
@@ -22,6 +37,8 @@
 	<div class="splash-progress" aria-hidden="true"><i></i></div>
 	<div class="splash-text" id="splash-text">connecting to server…</div>
 </div>
+<!-- Here rather than in <head>, so the splash above paints without waiting for it. -->
+<link rel="stylesheet" href="static/style.css">
 
 <header class="topbar">
 	<div class="brand">jelly<span>dash</span></div>

@@ -497,29 +497,9 @@ body {
 	.table-wrap { overflow-x: hidden; }
 }
 
-/* Loading. The whole page: a splash until the first answer from the server, so the page never
-   opens on empty boxes. Each box: a spinner where its headline goes and placeholders shaped like
+/* Loading. Each box: a spinner where its headline goes and placeholders shaped like
    its content, until the server loop that fills it has run once. */
-.splash {
-	position: fixed;
-	inset: 0;
-	z-index: 50;
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	justify-content: center;
-	gap: 18px;
-	background: var(--bg);
-	transition: opacity 0.3s ease;
-}
-.splash.done { opacity: 0; pointer-events: none; }
-.splash-brand { font-size: 34px; font-weight: 700; color: var(--pink); letter-spacing: 1px; }
-.splash-brand span { color: var(--purple); }
-.splash-progress { position: relative; width: 240px; height: 4px; border-radius: 2px; background: var(--current); overflow: hidden; }
-.splash-progress > i { position: absolute; top: 0; bottom: 0; width: 35%; border-radius: 2px; background: var(--purple); animation: splash-slide 1.2s ease-in-out infinite; }
-.splash-text { min-height: 1.45em; max-width: min(80vw, 640px); text-align: center; color: var(--comment); overflow-wrap: anywhere; }
-.splash-text.bad { color: var(--red); }
-@keyframes splash-slide { 0% { left: -35%; } 100% { left: 100%; } }
+/* The splash itself is styled inline in index.html, so it paints before this file arrives. */
 
 /* A braille spinner, as terminal tools draw one. */
 .spinner::before { content: '⠋'; display: inline-block; width: 1em; color: var(--purple); animation: spinner 0.8s steps(1) infinite; }
@@ -550,6 +530,5 @@ body {
 .box.loading .graph-wrap { background: linear-gradient(90deg, var(--bg-deep) 0%, #2c2e3b 50%, var(--bg-deep) 100%) 0 0 / 200% 100%; animation: shimmer 1.8s linear infinite; }
 
 @media (prefers-reduced-motion: reduce) {
-	.skeleton, .box.loading .graph-wrap, .splash-progress > i, .spinner::before { animation: none; }
-	.splash-progress > i { left: 0; width: 100%; opacity: 0.5; }
+	.skeleton, .box.loading .graph-wrap, .spinner::before { animation: none; }
 }
