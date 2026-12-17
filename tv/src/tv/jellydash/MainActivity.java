@@ -1,4 +1,4 @@
-package lan.jellydash.tv;
+package tv.jellydash;
 
 import android.app.Activity;
 import android.graphics.Bitmap;

@@ -4,3 +4,6 @@ config.toml
 screenshots/
 deploy/site.env
 tv/build/
+tv/.project
+tv/.classpath
+tv/.settings/

@@ -126,7 +126,7 @@ adb -s <tv-ip>:5555 install -r tv/build/jellydash-tv.apk
 
 On the remote, Back goes back a page (or exits), and Menu reloads. The screen stays on while the
 app is open. If the NAS is unreachable it shows the error and retries every 10 seconds.
-Uninstall with `adb uninstall lan.jellydash.tv`.
+Uninstall with `adb uninstall tv.jellydash`.
 
 ## Configuration
 

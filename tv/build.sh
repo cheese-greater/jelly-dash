@@ -59,6 +59,33 @@ echo "==> resources (build-tools $(basename "$BUILD_TOOLS"), target SDK $TARGET_
 	--version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
 	--java "$OUT/gen" -o "$OUT/unaligned.apk" "$OUT/res.zip" "$OUT/generated.zip"
 
+# Eclipse project files so the editor's Java language server (VS Code, Eclipse) finds android.jar and
+# the generated R class. They hold this machine's SDK path, so they are gitignored.
+cat > "$TV_DIR/.project" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<projectDescription>
+	<name>jellydash-tv</name>
+	<buildSpec>
+		<buildCommand>
+			<name>org.eclipse.jdt.core.javabuilder</name>
+		</buildCommand>
+	</buildSpec>
+	<natures>
+		<nature>org.eclipse.jdt.core.javanature</nature>
+	</natures>
+</projectDescription>
+EOF
+cat > "$TV_DIR/.classpath" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<classpath>
+	<classpathentry kind="src" path="src"/>
+	<classpathentry kind="src" path="build/gen"/>
+	<classpathentry kind="lib" path="$ANDROID_JAR"/>
+	<classpathentry kind="con" path="org.eclipse.jdt.launching.JRE_CONTAINER"/>
+	<classpathentry kind="output" path="build/ide-classes"/>
+</classpath>
+EOF
+
 echo "==> java"
 find "$TV_DIR/src" "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
 javac -source 8 -target 8 -Xlint:-options -bootclasspath "$ANDROID_JAR" -d "$OUT/classes" @"$OUT/sources.txt"
