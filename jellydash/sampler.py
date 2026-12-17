@@ -17,6 +17,7 @@ from .collectors.router import RouterCollector
 from .collectors.services import ServiceCollector
 from .collectors.system import SystemCollector
 from .collectors.truenas import TrueNASCollector
+from .collectors.updates import UpdateCollector
 from .collectors.zfs import ArcCollector
 from .docker_api import DockerClient
 
@@ -40,10 +41,11 @@ class Sampler:
         self.services = ServiceCollector(config['services'], self.docker)
         self.router = RouterCollector(config['router'])
         self.truenas = TrueNASCollector(config['truenas'])
+        self.updates = UpdateCollector(config['router'], config['services'])
         self.alerts = TemperatureAlerts(config['alerts'], self.docker)
         self._lock = threading.Lock()
         self._data = {'host': {}, 'cpu': {}, 'mem': {}, 'gpu': {}, 'power': {}, 'network': {}, 'disks': {},
-                      'processes': {}, 'services': [], 'router': {}, 'truenas': {}, 'zfs': {},
+                      'processes': {}, 'services': [], 'router': {}, 'truenas': {}, 'zfs': {}, 'updates': {},
                       'errors': {},
                       'sampled_at': None}
         self._history = {
@@ -165,6 +167,15 @@ class Sampler:
                 self.disks.set_truenas(truenas['pools'], truenas['temperatures'])
                 if truenas.get('version'):
                     self.system.os_label = f"TrueNAS {truenas['version']}"
+            with self._lock:
+                previous = {name: self._data.get(name) for name in ('truenas', 'router')}
+            updates, updates_error = self._run('updates', self.updates.collect,
+                                               results.get('truenas', previous['truenas']),
+                                               results.get('router', previous['router']), results.get('services'))
+            if updates_error:
+                errors['updates'] = updates_error
+            else:
+                results['updates'] = updates
             smart, smart_error = self._run('smart', self.disks.smart, device_names)
             if smart_error:
                 errors['smart'] = smart_error

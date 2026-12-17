@@ -1,0 +1,54 @@
+#!/bin/sh
+# Package updates for jellydash's updates box, run on the OpenWrt router from cron.
+# Refreshes the package index (opkg update on 24.10 and earlier, apk update from 25.x), lists the
+# upgradable packages and writes them to /tmp/jellydash-packages.json, which the temps CGI script
+# passes on as its "packages" key. It only lists; nothing is installed or upgraded.
+#
+# The index download takes a while and a few MB of RAM, which is why this runs from cron and not
+# from the CGI script on every poll. Install:
+#   copy to /usr/libexec/jellydash-packages on the router, chmod +x, run it once, then add
+#   17 */6 * * * /usr/libexec/jellydash-packages
+#   to /etc/crontabs/root and /etc/init.d/cron restart
+# /tmp is RAM, so after a reboot the box says "not checked" until the next run.
+#
+# Prints and writes one JSON object:
+#   {"checked": 1734200000, "manager": "opkg", "error": null,
+#    "upgradable": [{"name": "luci-base", "current": "25.1", "latest": "25.2"}]}
+
+OUTPUT=/tmp/jellydash-packages.json
+error=""
+
+if command -v apk >/dev/null 2>&1; then
+	manager=apk
+	apk update >/dev/null 2>&1 || error="apk update failed"
+	# Lines look like "luci-base-25.1-r1  < 25.2-r1"; the name is everything before the version.
+	listing=$(apk version -l '<' 2>/dev/null | awk 'NR > 1 && $2 == "<" {
+		if (match($1, /-[0-9][^-]*(-r[0-9]+)?$/)) print substr($1, 1, RSTART - 1) "\t" substr($1, RSTART + 1) "\t" $3
+	}')
+elif command -v opkg >/dev/null 2>&1; then
+	manager=opkg
+	opkg update >/dev/null 2>&1 || error="opkg update failed"
+	# Lines look like "luci-base - 25.1 - 25.2".
+	listing=$(opkg list-upgradable 2>/dev/null | awk -F ' - ' 'NF == 3 { print $1 "\t" $2 "\t" $3 }')
+else
+	manager=""
+	error="no opkg or apk on this router"
+fi
+
+json=$(printf '%s\n' "$listing" | awk -F '\t' -v now="$(date +%s)" -v manager="$manager" -v error="$error" '
+function quoted(text) {
+	gsub(/\\/, "\\\\", text)
+	gsub(/"/, "\\\"", text)
+	gsub(/[[:cntrl:]]/, "", text)
+	return "\"" text "\""
+}
+NF == 3 { rows[++total] = sprintf("{\"name\":%s,\"current\":%s,\"latest\":%s}", quoted($1), quoted($2), quoted($3)) }
+END {
+	printf "{\"checked\":%d,\"manager\":%s,\"error\":%s,\"upgradable\":[", now,
+		(manager == "" ? "null" : quoted(manager)), (error == "" ? "null" : quoted(error))
+	for (row = 1; row <= total; row++) printf "%s%s", (row > 1 ? "," : ""), rows[row]
+	print "]}"
+}')
+
+printf '%s\n' "$json" > "$OUTPUT.tmp" && mv "$OUTPUT.tmp" "$OUTPUT"
+printf '%s\n' "$json"

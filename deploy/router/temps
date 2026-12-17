@@ -1,5 +1,6 @@
 #!/bin/sh
-# jellydash's [router] url: temperature sensors, fan speed and WireGuard peers as JSON.
+# jellydash's [router] url: temperature sensors, fan speed, WireGuard peers, the firmware release and
+# package updates as JSON.
 # Lives at /www/cgi-bin/temps on the OpenWrt router; the WireGuard part comes from
 # /usr/libexec/jellydash-wireguard (in this folder too), which never prints a key.
 #
@@ -35,4 +36,13 @@ done
 # Missing or failing WireGuard script: null, so the temperatures still parse.
 wireguard=$(/usr/libexec/jellydash-wireguard 2>/dev/null)
 [ -n "$wireguard" ] || wireguard=null
-printf '],"fan_pct":%s,"wireguard":%s}\n' "$fan" "$wireguard"
+# The firmware release, so the updates box can compare it with the newest OpenWrt release.
+release=null
+if [ -r /etc/openwrt_release ]; then
+  release=$(. /etc/openwrt_release; printf '{"distribution":"%s","version":"%s","revision":"%s","target":"%s"}' \
+    "$DISTRIB_ID" "$DISTRIB_RELEASE" "$DISTRIB_REVISION" "$DISTRIB_TARGET" | tr -d '\\')
+fi
+# Package updates, as /usr/libexec/jellydash-packages (run from cron) last found them.
+packages=$(cat /tmp/jellydash-packages.json 2>/dev/null)
+[ -n "$packages" ] || packages=null
+printf '],"fan_pct":%s,"wireguard":%s,"release":%s,"packages":%s}\n' "$fan" "$wireguard" "$release" "$packages"

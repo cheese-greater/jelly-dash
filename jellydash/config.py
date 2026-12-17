@@ -34,6 +34,7 @@ DEFAULT_CONFIG = {
         'url': '',
         'verify_tls': False,
         'timeout': 4.0,
+        'openwrt_releases_url': 'https://downloads.openwrt.org/.versions.json',
         'labels': {
             'cpu_thermal': 'router CPU',
             'mt7996_phy0.0': 'Wi-Fi 2.4 GHz',
@@ -84,6 +85,7 @@ DEFAULT_CONFIG = {
     'services': [
         {
             'name': 'Jellyfin',
+            'app': 'jellyfin',
             'docker': 'ix-jellyfin-*',
             'url': 'http://127.0.0.1:30013/health',
             'version_url': 'http://127.0.0.1:30013/System/Info/Public',
@@ -91,13 +93,15 @@ DEFAULT_CONFIG = {
         },
         {
             'name': 'SearXNG',
+            'app': 'searxng',
             'docker': 'ix-searxng-*',
-            'url': 'http://127.0.0.1:30053/healthz',
-            'version_url': 'http://127.0.0.1:30053/config',
+            'url': 'http://127.0.0.1:30052/healthz',
+            'version_url': 'http://127.0.0.1:30052/config',
             'version_key': 'version'
         },
         {
             'name': 'Nginx Proxy Manager',
+            'app': 'nginx-proxy-manager',
             'docker': 'ix-nginx-proxy-manager-*'
         }
     ]

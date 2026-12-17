@@ -22,6 +22,10 @@ RETRY_AFTER_REJECTED_KEY_SECONDS = 300
 SYSTEM_INFO_REFRESH_SECONDS = 600
 TEMPERATURE_REFRESH_SECONDS = 300
 DATASET_REFRESH_SECONDS = 60
+# TrueNAS itself checks its update server and the app catalog on its own schedule; these only read
+# what it found, so they need not run often.
+SYSTEM_UPDATE_REFRESH_SECONDS = 3600
+APPS_REFRESH_SECONDS = 600
 DATASET_PROPERTIES = ['used', 'available', 'usedbysnapshots', 'compressratio']
 ALERT_LEVEL_ORDER = ['EMERGENCY', 'ALERT', 'CRITICAL', 'ERROR', 'WARNING', 'NOTICE', 'INFO']
 
@@ -163,6 +167,55 @@ def _layout(data_vdevs):
     return ' + '.join(kinds)
 
 
+def _text(value):
+    return str(value) if isinstance(value, (str, int, float)) and not isinstance(value, bool) and value != '' else None
+
+
+def summarize_system_update(answer):
+    """The OS update TrueNAS knows of. update.status (25.10 and later) answers
+    {"code": "NORMAL", "error": null, "status": {"new_version": {"version": ...} or null, ...}};
+    update.check_available (earlier releases) answers {"status": "AVAILABLE", "version": ...}."""
+    if not isinstance(answer, dict):
+        return None
+    status = answer.get('status')
+    if isinstance(status, dict):
+        new_version = status.get('new_version')
+        version = _text(new_version.get('version')) if isinstance(new_version, dict) else _text(new_version)
+        error = _text(answer.get('error')) if answer.get('code') == 'ERROR' else None
+        return {'available': version is not None, 'version': version, 'error': error}
+    if isinstance(status, str):
+        return {'available': status == 'AVAILABLE', 'version': _text(answer.get('version')),
+                'error': None if status in ('AVAILABLE', 'UNAVAILABLE') else status.replace('_', ' ').lower()}
+    return None
+
+
+def summarize_apps(apps):
+    """Installed apps and whether the catalog or the image registry has something newer. Only the
+    fields named here are kept: an app entry also carries its config and notes, which can hold
+    passwords, and none of that may reach the page."""
+    summaries = []
+    for app in apps or []:
+        if not isinstance(app, dict):
+            continue
+        metadata = app.get('metadata') if isinstance(app.get('metadata'), dict) else {}
+        upgrade_available = bool(app.get('upgrade_available'))
+        latest = None
+        if upgrade_available:
+            catalog_version = _text(app.get('latest_version'))
+            latest = _text(app.get('latest_app_version')) or (f'catalog {catalog_version}' if catalog_version else None)
+        summaries.append({
+            'name': _text(app.get('name')) or _text(app.get('id')) or '?',
+            'state': _text(app.get('state')),
+            'custom': bool(app.get('custom_app')),
+            'version': _text(metadata.get('app_version')) or _text(app.get('human_version')) or _text(app.get('version')),
+            'upgrade_available': upgrade_available,
+            'latest_version': latest,
+            'image_update': bool(app.get('image_updates_available'))
+        })
+    summaries.sort(key=lambda app: app['name'].lower())
+    return summaries
+
+
 def summarize_datasets(datasets):
     """Group the datasets directly under each pool root (pool/media, not pool/media/films) by pool,
     largest first. A dataset's used space already includes everything beneath it."""
@@ -243,6 +296,12 @@ class TrueNASCollector:
         self._datasets = {}
         self._datasets_checked = None
         self._datasets_problem = None
+        self._system_update = None
+        self._system_update_checked = None
+        self._system_update_problem = None
+        self._apps = None
+        self._apps_checked = None
+        self._apps_problem = None
 
     def _optional(self, problems, method, *params):
         """Extras must not take the pool list down with them: note the refusal and carry on."""
@@ -267,9 +326,38 @@ class TrueNASCollector:
         self._datasets = summarize_datasets(datasets or [])
         self._datasets_problem = None
 
+    def _refresh_system_update(self, now):
+        if self._system_update_checked is not None and now - self._system_update_checked < SYSTEM_UPDATE_REFRESH_SECONDS:
+            return
+        self._system_update_checked = now
+        try:
+            answer = self._client.call('update.status')
+        except RpcError as error:
+            # Releases before 25.10 have no update.status; they answer check_available instead.
+            try:
+                answer = self._client.call('update.check_available')
+            except RpcError:
+                self._system_update_problem = str(error)
+                return
+        self._system_update = summarize_system_update(answer)
+        self._system_update_problem = None if self._system_update else 'update.status: unexpected answer'
+
+    def _refresh_apps(self, now):
+        if self._apps_checked is not None and now - self._apps_checked < APPS_REFRESH_SECONDS:
+            return
+        self._apps_checked = now
+        try:
+            apps = self._client.call('app.query')
+        except RpcError as error:
+            self._apps_problem = str(error)
+            return
+        self._apps = summarize_apps(apps)
+        self._apps_problem = None
+
     def collect(self, disk_names=()):
         result = {'available': False, 'error': None, 'problems': [], 'url': redact_url(self.url),
-                  'version': None, 'product': None, 'pools': [], 'alerts': [], 'temperatures': {}}
+                  'version': None, 'product': None, 'pools': [], 'alerts': [], 'temperatures': {},
+                  'system_update': None, 'apps': None}
         if not self.api_key:
             result['error'] = 'no API key: set truenas.api_key in the config or JELLYDASH_TRUENAS_API_KEY'
             return result
@@ -295,6 +383,9 @@ class TrueNASCollector:
                 if boot_pool:
                     result['pools'].append(summarize_pool(boot_pool, boot=True))
             alerts = self._optional(problems, 'alert.list') or []
+            self._refresh_system_update(now)
+            self._refresh_apps(now)
+            problems.extend(problem for problem in (self._system_update_problem, self._apps_problem) if problem)
             wanted = sorted({name for name in disk_names if name} |
                             {disk['name'] for pool in result['pools'] for disk in pool['disks'] if disk['name']})
             if wanted and now - self._temperatures_checked > TEMPERATURE_REFRESH_SECONDS:
@@ -310,6 +401,8 @@ class TrueNASCollector:
         result['version'] = info.get('version')
         result['product'] = info.get('system_product')
         result['temperatures'] = dict(self._temperatures)
+        result['system_update'] = dict(self._system_update) if self._system_update else None
+        result['apps'] = [dict(app) for app in self._apps] if self._apps is not None else None
         for alert in alerts:
             if alert.get('dismissed'):
                 continue

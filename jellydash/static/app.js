@@ -591,10 +591,50 @@ function renderServices(data) {
 		].filter(Boolean).join(' · ');
 		return `<div class="row">
 			<span>${statusDot(variant)}</span>
-			<div class="main"><span class="name">${esc(service.name)}</span>${tag(service.status, variant)}${service.version ? `<span class="meta">v${esc(service.version)}</span>` : ''}<span class="right meta wide-only">${esc(service.runner || '')}</span></div>
+			<div class="main"><span class="name">${esc(service.name)}</span>${tag(service.status, variant)}${service.version ? `<span class="meta">v${esc(service.version)}</span>` : ''}${service.update ? `<span title="update available: ${esc(service.update)}">${tag('update', 'warn')}</span>` : ''}<span class="right meta wide-only">${esc(service.runner || '')}</span></div>
 			<div class="sub live">${esc(facts)}${service.detail ? `${facts ? ' · ' : ''}<b>${esc(service.detail)}</b>` : ''}</div>
 		</div>`;
 	}).join('');
+}
+
+/* What has an update waiting: the NAS, every installed app (as the TrueNAS catalog and image checks
+   see them), the router's firmware and its packages. Nothing is installed from here; TrueNAS and the
+   router do that. */
+const PACKAGES_SHOWN = 10;
+
+function renderUpdates(data) {
+	const updates = data.updates || {};
+	const items = updates.items || [];
+	const problems = (updates.problems || []).map((problem) => `<div class="health">${esc(problem)}</div>`).join('');
+	if (!updates.checked) {
+		byId('updates-right').innerHTML = '<span class="c-comment">not checked</span>';
+		byId('updates-list').innerHTML = problems || '<div class="c-comment">waiting for the first check</div>';
+		return;
+	}
+	byId('updates-right').innerHTML = updates.count
+		? `<span class="c-yellow">${updates.count} update${updates.count === 1 ? '' : 's'}</span>`
+		: '<span class="c-green">up to date</span>';
+	byId('updates-list').innerHTML = items.map((item) => {
+		const current = esc(item.current || '');
+		const version = item.available && item.latest
+			? `${current ? `<span class="c-comment">${current} →</span> ` : ''}<span class="c-yellow">${esc(item.latest)}</span>`
+			: `<span class="c-comment">${current || '--'}</span>`;
+		const facts = [
+			item.note ? esc(item.note) : null,
+			item.state && item.state !== 'RUNNING' ? esc(item.state.toLowerCase()) : null,
+			item.checked_at ? `checked ${esc(fmtAgoSeconds(item.checked_at))}` : null
+		].filter(Boolean).join(' · ');
+		const packages = item.packages || [];
+		const packageLines = packages.slice(0, PACKAGES_SHOWN).map((entry) =>
+			`<div class="sub">${esc(entry.name)} <span class="c-comment">${esc(entry.current || '')} →</span> <b>${esc(entry.latest || '')}</b></div>`).join('');
+		const morePackages = item.available && item.latest && packages.length > PACKAGES_SHOWN
+			? `<div class="sub">+${packages.length - PACKAGES_SHOWN} more</div>` : '';
+		return `<div class="row">
+			<span>${statusDot(item.available ? 'warn' : (item.current ? 'ok' : 'dim'))}</span>
+			<div class="main"><span class="name">${esc(item.name)}</span>${tag(item.kind, 'dim')}${item.available ? tag('update', 'warn') : ''}<span class="right">${version}</span></div>
+			${facts ? `<div class="sub">${facts}</div>` : ''}${packageLines}${morePackages}
+		</div>`;
+	}).join('') + problems;
 }
 
 /* Read and write rates side by side, as the disks graph colours them. */
@@ -1216,6 +1256,7 @@ function render(data) {
 	renderRouter(data);
 	renderWireguard(data);
 	renderServices(data);
+	renderUpdates(data);
 	renderZfs(data);
 	renderDisks(data);
 	renderProcesses(data);

@@ -53,13 +53,18 @@ hide_prefixes = ["veth", "br-", "docker", "virbr"]
 # Temperature sensors and fan speed of the router, shown at the bottom of the net box, and its
 # WireGuard peers for the wireguard box. The URL must return JSON:
 # {"sensors": [{"name": "cpu_thermal", "c": 54.3, "crit": 110}], "fan_pct": 31, "wireguard": {...}}
-# (crit may be null; "wireguard" is the output of deploy/router/jellydash-wireguard). Polled every
+# (crit may be null; "wireguard" is the output of deploy/router/jellydash-wireguard; deploy/router/temps
+# also adds "release", the router's OpenWrt version, and "packages", the upgradable packages that
+# deploy/router/jellydash-packages finds from cron, for the updates box). Polled every
 # slow_interval. Set url = "" to hide both. Shown on the page without any user:password@ or query
 # string, so a credential in the URL never reaches a browser.
 # e.g. url = "https://<router address>/cgi-bin/temps"
 url = ""
 verify_tls = false        # routers serve a self-signed certificate
 timeout = 4.0
+# The updates box compares the router's OpenWrt release with the newest stable one listed here,
+# checked every six hours. Set "" to skip the check (the router's version still shows).
+openwrt_releases_url = "https://downloads.openwrt.org/.versions.json"
 
 # Display names for the router's sensors; anything not listed shows its raw name.
 [router.labels]
@@ -119,11 +124,14 @@ state_file = "/data/alerts.json"
 # Services: each entry may name a docker container (a glob such as "ix-jellyfin-*" works), a
 # health URL and a version URL (JSON, with a dotted key). Whatever exists is used; the rest is
 # ignored. url, version_url and docker may be lists: the first that answers or exists is used.
-# optional = true hides the row when the container does not exist.
+# optional = true hides the row when the container does not exist. app names the TrueNAS app, so
+# the row gets an update tag when the catalog or the image registry has a newer version (every
+# installed app shows in the updates box either way).
 # Defining any [[services]] replaces the whole default list, so keep the ones you want.
 
 [[services]]
 name = "Jellyfin"
+app = "jellyfin"
 docker = "ix-jellyfin-*"
 url = "http://127.0.0.1:30013/health"
 version_url = "http://127.0.0.1:30013/System/Info/Public"
@@ -131,13 +139,15 @@ version_key = "Version"
 
 [[services]]
 name = "SearXNG"
+app = "searxng"
 docker = "ix-searxng-*"
-url = "http://127.0.0.1:30053/healthz"
-version_url = "http://127.0.0.1:30053/config"
+url = "http://127.0.0.1:30052/healthz"
+version_url = "http://127.0.0.1:30052/config"
 version_key = "version"
 
 [[services]]
 name = "Nginx Proxy Manager"
+app = "nginx-proxy-manager"
 docker = "ix-nginx-proxy-manager-*"
 
 # Actions: optional buttons in the top bar that run a command inside the container and stream

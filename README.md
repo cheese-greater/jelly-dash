@@ -29,6 +29,10 @@ It shows, refreshing every two seconds:
   through Nginx Proxy Manager)
 - **services**: Jellyfin, SearXNG and Nginx Proxy Manager (app container state, HTTP health probe, version,
   uptime, latency, memory, restarts); add more in the config
+- **updates**: everything with an update waiting: the NAS (TrueNAS), every installed app (a newer
+  catalog version or a newer image, as TrueNAS's own checks found them), the router's OpenWrt
+  firmware against the newest stable release, and the router's upgradable packages; services rows
+  get an `update` tag too. Nothing is installed from the dashboard: TrueNAS and the router do that
 - **proc**: top processes by CPU share, for the whole NAS
 
 Pools, datasets and alerts come from the WebSocket JSON-RPC API (`wss://<nas>/api/current`).
@@ -44,7 +48,9 @@ with the code bind-mounted from a dataset.
 2. **API key.** Create a user for the dashboard with the Read-Only Admin role (Credentials,
    Users), then create an API key for that user and copy it; it is shown once. Read-only is
    enough: the dashboard only calls `system.info`, `pool.query`, `pool.dataset.query`,
-   `boot.get_state`, `alert.list` and `disk.temperatures`.
+   `boot.get_state`, `alert.list`, `disk.temperatures`, `update.status` (or
+   `update.check_available` before 25.10) and `app.query`. Of the app entries it keeps only names,
+   states, versions and the update flags, never their config or notes.
 3. **Files.** Enable the SSH service (System, Services), then from this machine:
 
    ```sh
@@ -121,7 +127,17 @@ likely to need a change:
   by default, since routers serve a self-signed one. Empty by default, which hides the section.
   The temps CGI script itself is [deploy/router/temps](deploy/router/temps) (`/www/cgi-bin/temps`).
   It answers only the addresses listed in `/etc/jellydash.allow` on the router (normally just the
-  NAS) and refuses everyone else with 403.
+  NAS) and refuses everyone else with 403. It also reports the router's release from
+  `/etc/openwrt_release`, which the updates box compares with the newest stable release at
+  `openwrt_releases_url` (`downloads.openwrt.org`, every six hours; `""` turns that off).
+- **router packages**: refreshing the package index takes a while and a few MB of the router's
+  RAM, so the router does it from cron instead of on every poll.
+  [deploy/router/jellydash-packages](deploy/router/jellydash-packages) runs `opkg update` (or
+  `apk update` on OpenWrt 25.x), lists the upgradable packages into `/tmp/jellydash-packages.json`,
+  and the temps CGI script passes that file on. It only lists; nothing is upgraded. Copy it to
+  `/usr/libexec/` on the router, `chmod +x`, run it once, and add
+  `17 */6 * * * /usr/libexec/jellydash-packages` to `/etc/crontabs/root`, then
+  `/etc/init.d/cron restart`. After a reboot the list is empty until the next run.
 - **wireguard**: the router's endpoint also carries a `wireguard` object, printed by
   [deploy/router/jellydash-wireguard](deploy/router/jellydash-wireguard) (copy it to
   `/usr/libexec/` on the router and add its output to the temps CGI script). It uses only the

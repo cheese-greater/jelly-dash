@@ -107,7 +107,8 @@ body {
 	#box-net { order: 8; }
 	#box-wireguard { order: 9; }
 	#box-services { order: 10; }
-	#box-proc { order: 11; }
+	#box-updates { order: 11; }
+	#box-proc { order: 12; }
 	body { font-size: 12px; padding-left: 12px; padding-right: 12px; }
 	.topbar { gap: 8px 10px; padding-bottom: 18px; }
 	.hostline { order: 3; flex-basis: 100%; min-width: 0; }

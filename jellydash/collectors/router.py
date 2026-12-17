@@ -1,7 +1,9 @@
 """Router temperature sensors, fan speed and WireGuard peers, read from a small JSON endpoint on the router.
 
 Expected shape: {"sensors": [{"name": "cpu_thermal", "c": 54.3, "crit": null}, ...], "fan_pct": 31,
-                 "wireguard": <output of deploy/router/jellydash-wireguard>}
+                 "wireguard": <output of deploy/router/jellydash-wireguard>,
+                 "release": {"distribution": "OpenWrt", "version": "24.10.2", "revision": "r28739", "target": "mediatek/filogic"},
+                 "packages": <output of deploy/router/jellydash-packages>}
 """
 
 import ipaddress
@@ -57,6 +59,27 @@ def _wireguard(payload):
             'peers_online': sum(1 for peer in peers if peer['online']), 'peers_total': len(peers)}
 
 
+def _release(payload):
+    """The router's firmware release, for the updates box; only these fields are kept."""
+    if not isinstance(payload, dict) or not payload.get('version'):
+        return None
+    return {key: str(payload.get(key) or '') or None for key in ('distribution', 'version', 'revision', 'target')}
+
+
+PACKAGES_SHOWN_MAX = 200
+
+
+def _packages(payload):
+    """Upgradable packages as the router's cron job last found them; only these fields are kept."""
+    if not isinstance(payload, dict):
+        return None
+    upgradable = [{key: str(package.get(key) or '') or None for key in ('name', 'current', 'latest')}
+                  for package in payload.get('upgradable') or [] if isinstance(package, dict) and package.get('name')]
+    return {'manager': str(payload.get('manager') or '') or None, 'checked_at': _number(payload.get('checked')),
+            'error': str(payload.get('error') or '') or None, 'count': len(upgradable),
+            'upgradable': upgradable[:PACKAGES_SHOWN_MAX]}
+
+
 def find_wireguard_peer(router, ip_address):
     """The WireGuard peer whose allowed IPs contain ip_address, or None."""
     wireguard = (router or {}).get('wireguard') or {}
@@ -90,7 +113,8 @@ class RouterCollector:
         if not self.url:
             return {'enabled': False}
         result = {'enabled': True, 'available': False, 'url': redact_url(self.url), 'sensors': [], 'fan_pct': None,
-                  'latency_ms': None, 'error': None, 'wireguard': {'available': False}}
+                  'latency_ms': None, 'error': None, 'wireguard': {'available': False}, 'release': None,
+                  'packages': None}
         request = urllib.request.Request(self.url, headers={'User-Agent': 'jellydash'})
         started = time.monotonic()
         try:
@@ -120,5 +144,7 @@ class RouterCollector:
                                       'temp_c': temperature, 'crit_c': _number(sensor.get('crit'))})
         result['fan_pct'] = _number(payload.get('fan_pct'))
         result['wireguard'] = _wireguard(payload.get('wireguard'))
+        result['release'] = _release(payload.get('release'))
+        result['packages'] = _packages(payload.get('packages'))
         result['available'] = True
         return result
